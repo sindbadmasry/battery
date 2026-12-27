@@ -46,7 +46,7 @@
                 case 'sale': return 'فاتورة ' + (rec ? this.saleRef(rec) : entry.key);
                 case 'maintenance': return entry.key ? (rec ? (rec.Client_Name || '') + ' - ' + (rec.Subject || '') : entry.key) : (f.Kind === 'charge' ? 'استلام بطارية للشحن' : 'أمر صيانة جديد');
                 case 'vehicle': return entry.key ? (rec ? rec.Plate + (rec.Car ? ' — ' + rec.Car : '') : entry.key) : 'سيارة جديدة';
-                case 'contract': return entry.key ? 'عقد ' + entry.key : 'عقد جديد';
+                case 'contract': return entry.key ? 'عقد ' + this.contractNo(entry.key) : 'عقد جديد';
                 case 'customer': return entry.key;
                 case 'supplier': return rec ? rec.Name : entry.key;
                 case 'wallet': return entry.key;
@@ -627,7 +627,7 @@
                     _k: contract.ID + '-' + s.index,
                     contractId: contract.ID, contract,
                     customer: contract.Customer, phone: phone || '',
-                    invoiceId: contract.Invoice_ID || contract.ID,
+                    invoiceId: contract.Invoice_ID || '', no: this.docRef(contract),
                     dueDate: s.dueDate, amount: U.num(s.amount), status: s.status,
                     isLate: s.isLate, isToday: s.isToday,
                     schedIndex: s.index, totalCount: sched.length
@@ -643,6 +643,10 @@
         },
         get dueTodayCount() { return this.allInstallmentsList.filter(i => i.isToday || i.isLate).length; },
         getRemainingInstallmentsTotal() { return U.sum(this.data.Installments || [], c => this.contractRemaining(c)); },
+        /** A note with the short numbers of the invoices and contracts it names (they get their number after the note is written). */
+        shortRefs(text) { return String(text || '').replace(/\b(INV|C)-\d{6}-\d{6}-[A-Z0-9]{3}\b/g, id => (id[0] === 'C' ? this.contractNo(id) : this.invoiceNo(id) || id)); },
+        /** Short number of a contract from its key. */
+        contractNo(id) { const c = (this.data.Installments || []).find(x => x.ID === id); return c ? this.docRef(c) : id || ''; },
         openContract(c) { this.openForm('contract', c, { _key: c.ID, tab: 'schedule' }); },
         openCollect(contract, amount) {
             this.activeInstDetails = contract;
@@ -675,11 +679,9 @@
         get contractSchedulePreview() {
             const f = this.forms.contract; if (!f || f._key) return [];
             const n = Math.max(1, Math.min(120, U.num(f.months)));
-            const each = (U.num(f.total) - U.num(f.deposit)) / n;
-            return Array.from({ length: n }).map((_, i) => {
-                const d = new Date((f.startDate || U.today()) + 'T00:00:00'); d.setMonth(d.getMonth() + i);
-                return { dueDate: U.dayKey(d), amount: each, status: 'Pending' };
-            });
+            const r2 = v => Math.round(v * 100) / 100, all = r2(U.num(f.total) - U.num(f.deposit)), each = r2(all / n);
+            // the last one takes what rounding leaves, so together they are exactly the contract
+            return Array.from({ length: n }).map((_, i) => ({ dueDate: U.addMonths(f.startDate || U.today(), i), amount: i === n - 1 ? r2(all - each * (n - 1)) : each, status: 'Pending' }));
         },
         async saveNewContract() {
             const f = this.forms.contract;
@@ -855,7 +857,7 @@
                 if (a.Pay_Method === 'Cash' || a.Pay_Method === 'Wallet') out.push({ _k: 'as' + a._i, date: a.Date, journal: 'الأصول', label: 'شراء أصل — ' + (a.Name || ''), method: by(a.Pay_Method), debit: 0, credit: U.num(a.Cost), user: a.User || '', Store: a.Store });
                 if (a.Status === 'disposed' && U.num(a.Disposal_Amount)) out.push({ _k: 'ad' + a._i, date: a.Disposed_Date, journal: 'الأصول', label: 'بيع أصل — ' + (a.Name || ''), method: by(a.Disposal_Method), debit: U.num(a.Disposal_Amount), credit: 0, user: a.User || '', Store: a.Store });
             });
-            (this.data.InstPayments || []).forEach(p => out.push({ _k: 'ip' + p._i, date: p.Date, journal: 'الأقساط', label: 'تحصيل قسط - عقد ' + (p.Contract_ID || '') + ' - ' + (p.Customer || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
+            (this.data.InstPayments || []).forEach(p => out.push({ _k: 'ip' + p._i, date: p.Date, journal: 'الأقساط', label: 'تحصيل قسط - عقد ' + this.contractNo(p.Contract_ID) + ' - ' + (p.Customer || ''), method: p.Method === 'Wallet' ? 'محفظة' : 'نقدية', debit: U.num(p.Amount), credit: 0, user: p.User || '', Store: p.Store }));
             return out;
         },
         openJournal(j) { if (j.src) this.openForm(j.src.form, j.src.rec, { _key: this.recKey(j.src.form, j.src.rec), tab: 'lines' }); },

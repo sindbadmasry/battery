@@ -34,7 +34,7 @@
     const ADMIN_TABLES = ['Audit', 'Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets', 'Settlements'];
     const NO_RESTORE = ['Users', 'Audit', 'Counters'];
     /** Documents that get a sequential, gap-free number (per year) once they reach the server. */
-    const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' }, PurchaseReturns: { key: 'ID', prefix: 'PRT' }, JournalEntries: { key: 'ID', prefix: 'JE' }, CustPayments: { key: 'ID', prefix: 'RCV' }, PurchaseOrders: { key: 'ID', prefix: 'PO' },
+    const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' }, PurchaseReturns: { key: 'ID', prefix: 'PRT' }, JournalEntries: { key: 'ID', prefix: 'JE' }, CustPayments: { key: 'ID', prefix: 'RCV' }, PurchaseOrders: { key: 'ID', prefix: 'PO' }, Installments: { key: 'ID', prefix: 'CON' },
         Maintenance: { key: 'ID', prefix: 'JOB', prefixOf: r => (r.Kind === 'charge' ? 'CHG' : 'JOB') } };
     const { USER_DOMAIN, emailFor, codeOf } = Sub;
 
@@ -571,8 +571,9 @@
     const IN = 'وارد', OUT = 'سحب';
     const addDays = (k, n) => { const d = new Date(String(k).slice(0, 10) + 'T00:00:00'); d.setDate(d.getDate() + n); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
     function addMonths(dateKey, n, weekly) {
-        const d = new Date(dateKey + 'T00:00:00');
-        if (weekly) d.setDate(d.getDate() + 7 * n); else d.setMonth(d.getMonth() + n);
+        const d = new Date(dateKey + 'T00:00:00'), day = d.getDate();
+        if (weekly) d.setDate(day + 7 * n);
+        else { d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); }      // 31 January + a month = the last day of February
         return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
     }
     function markSerialSold(B, it, invoiceId, customer) {
@@ -795,7 +796,7 @@
         saveBankAccount: 'banks', bankTransaction: 'banks', reconcileBank: 'banks', saveCheque: 'banks', setChequeStatus: 'banks',
         closeYear: 'year_close', reopenYear: 'year_close', saveAsset: 'assets', disposeAsset: 'assets', publishCatalog: 'catalog'
     };
-    const FEATURE_NAMES = { hr: 'شؤون الموظفين', po: 'أوامر الشراء', variants: 'متغيرات المنتج', promotions: 'العروض', coupons: 'الكوبونات', loyalty: 'نقاط الولاء', inst_plus: 'ملف التقسيط', tracking: 'تتبع الصيانة', banks: 'البنوك والشيكات', year_close: 'إقفال السنة', assets: 'الأصول الثابتة', catalog: 'الكتالوج' };
+    const FEATURE_NAMES = { hr: 'شؤون الموظفين', po: 'أوامر الشراء', variants: 'عدة مقاسات مرة واحدة', promotions: 'العروض', coupons: 'الكوبونات', loyalty: 'نقاط الولاء', inst_plus: 'ملف التقسيط', tracking: 'تتبع الصيانة', banks: 'البنوك والشيكات', year_close: 'إقفال السنة', assets: 'الأصول الثابتة', catalog: 'الكتالوج' };
 
     // ---------------- staff permissions (feature "perms"): administrators can do everything
     const PERM_DEFAULTS = { sell: true, discount: true, credit: true, returns: true, maintenance: true, maint_collect: true, wallets: true, expenses: true, collect: true, shortages: true, scrap: true, see_cost: false, view_stock: false, view_customers: false };
@@ -1088,8 +1089,8 @@
             });
             const paid = round2(s.Paid !== undefined && s.Paid !== '' ? s.Paid : s.Total);
             if (s.Funds_Updated !== false && paid) {
-                if (s.Payment_Type === 'Mixed') list(s.Payments_JSON).forEach(p => { if (p.method === 'Wallet') B.wallet(p.wallet, OUT, p.amount, 'إلغاء فاتورة ' + s.Invoice_ID, 'void'); else B.cash(-num(p.amount), store); });
-                else if (s.Wallet_Name && ['Wallet', 'Installment', 'Credit'].includes(s.Payment_Type)) B.wallet(s.Wallet_Name, OUT, paid, 'إلغاء فاتورة ' + s.Invoice_ID, 'void');
+                if (s.Payment_Type === 'Mixed') list(s.Payments_JSON).forEach(p => { if (p.method === 'Wallet') B.wallet(p.wallet, OUT, p.amount, 'إلغاء فاتورة ' + (s.Doc_No || s.Invoice_ID), 'void'); else B.cash(-num(p.amount), store); });
+                else if (s.Wallet_Name && ['Wallet', 'Installment', 'Credit'].includes(s.Payment_Type)) B.wallet(s.Wallet_Name, OUT, paid, 'إلغاء فاتورة ' + (s.Doc_No || s.Invoice_ID), 'void');
                 else B.cash(-paid, store);
             }
             if (contract) B.set('Installments', contract._id, { Voided: true, Voided_At: B.t });
@@ -1146,7 +1147,7 @@
             total = round2(total);
             const method = d.refundMethod || 'Cash';
             if (method === 'Cash') B.cash(-total, store);
-            else if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); B.wallet(d.walletName, OUT, total, 'مرتجع فاتورة ' + (d.invoiceId || ''), 'return'); }
+            else if (method === 'Wallet') { if (!d.walletName) return fail('حدد المحفظة'); B.wallet(d.walletName, OUT, total, 'مرتجع فاتورة ' + ((sale && sale.Doc_No) || d.invoiceId || ''), 'return'); }
             const id = newId('RET');
             B.set('Returns', id, B.stamp({
                 ID: id, Date: B.t, Invoice_ID: d.invoiceId || '', Customer: d.customer || '', Items_JSON: JSON.stringify(items),
@@ -1247,7 +1248,7 @@
             let token = '';
             if (featOn('tracking')) { token = randomToken(12); rec.Track_Token = token; }
             B.set('Maintenance', id, B.stamp(rec), false);
-            B.add('MaintLog', { Time: B.t, Maint_Key: id, Status: stage0, Note: rec.Warranty_Of ? 'استلام بضمان إصلاح ' + rec.Warranty_Of : charge ? 'استلام بطارية للشحن' : 'استلام السيارة', User: B.ctx.user });
+            B.add('MaintLog', { Time: B.t, Maint_Key: id, Status: stage0, Note: rec.Warranty_Of ? 'استلام بضمان إصلاح ' + ((byKey('Maintenance', 'ID', rec.Warranty_Of) || {}).Doc_No || rec.Warranty_Of) : charge ? 'استلام بطارية للشحن' : 'استلام السيارة', User: B.ctx.user });
             if (token) B.set('Track', token, trackDoc(rec, stage0, B, true), false);
             B.customer(client, rec.Phone);
             return { id, token };
@@ -1722,7 +1723,7 @@
             });
             B.set('Installments', d.id, { Schedule: JSON.stringify(sched), Paid: FV.increment(amount) });
             B.add('InstPayments', B.stamp({ ID: newId('IP'), Date: B.t, Contract_ID: d.id, Customer: c.Customer || '', Amount: amount, Method: method, Wallet_Name: method === 'Wallet' ? d.walletName : '' }));
-            if (method === 'Cash') B.cash(amount); else B.wallet(d.walletName, IN, amount, 'قسط عقد ' + d.id, 'installment');
+            if (method === 'Cash') B.cash(amount); else B.wallet(d.walletName, IN, amount, 'قسط عقد ' + (c.Doc_No || d.id), 'installment');
             return {};
         },
         addInstallmentPenalty(d, B) {
@@ -1740,6 +1741,7 @@
             const financed = round2(num(d.total) - num(d.deposit));
             if (!customer || financed <= 0) return fail('أكمل بيانات العقد');
             const sched = list(d.schedule);
+            if (!sched.length) return fail('حدد عدد الأقساط وتاريخ أول قسط');
             const id = newId('C');
             B.set('Installments', id, B.stamp({
                 ID: id, Date: B.t, Customer: customer, Invoice_ID: d.invoiceId || '', Total: financed, Paid: 0, Deposit: num(d.deposit),
@@ -2235,8 +2237,8 @@
             const parent = String(d.parent || '').trim();
             if (!parent) return fail('اسم المنتج الأساسي مطلوب');
             const rows = list(d.rows).filter(r => String(r.code || '').trim() && String(r.attrs || '').trim());
-            if (!rows.length) return fail('لا توجد متغيرات لإنشائها');
-            if (rows.length > 200) return fail('الحد الأقصى 200 متغير في المرة الواحدة');
+            if (!rows.length) return fail('لا توجد مقاسات لإضافتها');
+            if (rows.length > 200) return fail('الحد الأقصى 200 صنف في المرة الواحدة');
             const seen = new Set();
             for (const r of rows) {
                 const code = String(r.code).trim();
@@ -2561,8 +2563,15 @@
             const full = usersFull(); if (full) return full;
             if (!online()) return fail('إضافة مستخدم تحتاج اتصالاً بالإنترنت');
             const sa = await secondaryAuth('user-admin');
-            const cred = await sa.createUserWithEmailAndPassword(emailFor(shop, username), d.password);
-            const uid = cred.user.uid;
+            const mail = emailFor(shop, username);
+            let uid = '';
+            try { uid = (await sa.createUserWithEmailAndPassword(mail, d.password)).user.uid; }
+            catch (e) {
+                if (e.code !== 'auth/email-already-in-use') throw e;
+                // the login was made before but its record was never saved (the connection dropped in between): finish it now
+                try { uid = (await sa.signInWithEmailAndPassword(mail, d.password)).user.uid; }
+                catch (x) { return fail('الاسم ده محجوز من محاولة سابقة لم تكتمل: اكتب نفس كلمة المرور التي كتبتها وقتها، أو اختر اسماً آخر'); }
+            }
             await sa.signOut();
             const urec = { Username: username, Username_Key: username.toLowerCase(), Role: d.role === 'admin' ? 'admin' : 'worker', Store: d.store || MAIN_STORE, Active: true, Created: B.t };
             if (d.perms && typeof d.perms === 'object') urec.Perms = permsRec(d.perms);
@@ -2599,7 +2608,7 @@
     /** Run a business operation. ctx: { user, store, uid, isAdmin }. */
     // ------------------------------------------------------------------ sequential numbering
     const NUMBER_AFTER = { processSale: { table: 'Sales', res: 'invoiceId' }, processReturn: { table: 'Returns', res: 'id' }, savePurchaseInvoice: { table: 'Purchases', res: 'id' }, returnPurchase: { table: 'PurchaseReturns', res: 'id' }, saveJournalEntry: { table: 'JournalEntries', res: 'id' }, reverseJournalEntry: { table: 'JournalEntries', res: 'id' }, receiveCustomerPayment: { table: 'CustPayments', res: 'id' }, saveMaintenance: { table: 'Maintenance', res: 'id' },
-        savePO: { table: 'PurchaseOrders', res: 'id' }, receivePO: { table: 'Purchases', res: 'purchaseId' }, closeYear: { table: 'JournalEntries', res: 'id' }, reopenYear: { table: 'JournalEntries', res: 'id' } };
+        saveNewInstallmentContract: { table: 'Installments', res: 'id' }, savePO: { table: 'PurchaseOrders', res: 'id' }, receivePO: { table: 'Purchases', res: 'purchaseId' }, closeYear: { table: 'JournalEntries', res: 'id' }, reopenYear: { table: 'JournalEntries', res: 'id' } };
     /** Give a document the next number of its series (transaction: gap-free, safe across devices). */
     async function assignNumber(table, id) {
         const cfg = NUMBERED[table];
@@ -2665,7 +2674,7 @@
             if (B.n) { if (!B.noAudit) B.audit(action, data); queued = await B.commit(); }
             if (action === 'setConfig' && SHOP_FIELD[data.key] && shopDoc) shopRef().update({ [SHOP_FIELD[data.key]]: String(data.value || '').slice(0, 120) }).catch(() => { });
             const nb = NUMBER_AFTER[action];
-            if (nb && !queued && res[nb.res]) { try { res.docNo = await assignNumber(nb.table, res[nb.res]); } catch (e) { /* numbered later */ } }
+            if (nb && !queued && res[nb.res]) { try { res.docNo = await assignNumber(nb.table, res[nb.res]); if (action === 'processSale' && res.contractId) await assignNumber('Installments', res.contractId); } catch (e) { /* numbered later */ } }
             return Object.assign(res, { success: true, queued });
         } catch (e) {
             return fail(errMsg(e));

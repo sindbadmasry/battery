@@ -166,7 +166,7 @@
                 // v9 optional features
                 approval: 'موافقة مدير', verifyApproval: 'موافقة مدير', setApprovalPin: 'ضبط رمز الموافقة', setFeature: 'تشغيل/إيقاف خاصية',
                 saveEmployee: 'حفظ موظف', checkIn: 'تسجيل حضور', checkOut: 'تسجيل انصراف', saveAttendance: 'تعديل حضور', addEmpTx: 'سلفة/مكافأة/خصم', paySalary: 'صرف راتب',
-                savePO: 'أمر شراء', setPOStatus: 'حالة أمر شراء', receivePO: 'استلام أمر شراء', createVariants: 'إنشاء متغيرات', savePromotion: 'حفظ عرض', saveCoupon: 'حفظ كوبون',
+                savePO: 'أمر شراء', setPOStatus: 'حالة أمر شراء', receivePO: 'استلام أمر شراء', createVariants: 'إضافة عدة مقاسات', savePromotion: 'حفظ عرض', saveCoupon: 'حفظ كوبون',
                 adjustPoints: 'تسوية نقاط', updateContractInfo: 'ملف عقد تقسيط', addAttachment: 'رفع مستند', applyLateFees: 'غرامات تأخير', markReminded: 'تذكير قسط', enableTracking: 'رابط تتبع',
                 saveBankAccount: 'حساب بنكي', bankTransaction: 'حركة بنكية', reconcileBank: 'تسوية بنكية', saveCheque: 'تسجيل شيك', setChequeStatus: 'حالة شيك',
                 closeYear: 'إقفال سنة مالية', reopenYear: 'إعادة فتح سنة', saveAsset: 'أصل ثابت', disposeAsset: 'استبعاد أصل', publishCatalog: 'نشر الكتالوج'
@@ -469,11 +469,11 @@
             });
             (this.data.Installments || []).filter(c => c.Customer === name).forEach(c => {
                 const sale = c.Invoice_ID ? (this.data.Sales || []).find(s => this.saleKey(s) == c.Invoice_ID) : null;
-                if (sale) push(sale.Date, 'فوائد / غرامات عقد ' + c.ID, U.num(c.Total) - (U.num(sale.Total) - this.salePaid(sale)), 0);
+                if (sale) push(sale.Date, 'فوائد / غرامات عقد ' + this.docRef(c), U.num(c.Total) - (U.num(sale.Total) - this.salePaid(sale)), 0);
                 else push(c.Date || (this.generateInstallmentSchedule(c)[0] || {}).dueDate || '', 'عقد تقسيط ' + c.ID, c.Total, 0);
                 const pays = (this.data.InstPayments || []).filter(p => p.Contract_ID === c.ID);
-                pays.forEach(p => push(p.Date, 'سداد قسط — عقد ' + c.ID, 0, p.Amount));
-                push(c.Date, 'أقساط مسددة سابقاً — عقد ' + c.ID, 0, Math.round((U.num(c.Paid) - U.sum(pays, p => p.Amount)) * 100) / 100);
+                pays.forEach(p => push(p.Date, 'سداد قسط — عقد ' + this.docRef(c), 0, p.Amount));
+                push(c.Date, 'أقساط مسددة سابقاً — عقد ' + this.docRef(c), 0, Math.round((U.num(c.Paid) - U.sum(pays, p => p.Amount)) * 100) / 100);
             });
             (this.data.Returns || []).filter(r => r.Customer === name).forEach(r => { rows.push({ date: r.Date, label: 'مرتجع من ' + (this.invoiceNo(r.Invoice_ID) || '') + ' (' + (REFUND_LABELS[r.Refund_Method] || r.Refund_Method) + ')', debit: r.Refund_Method === 'Debt' ? 0 : U.num(r.Total), credit: U.num(r.Total) }); });
             (this.data.CustPayments || []).filter(p => p.Customer === name).forEach(p => push(p.Date, p.Method === 'Scrap' ? (p.Note || 'بطاريات قديمة') : 'تحصيل ' + (p.Doc_No || '') + (p.Method === 'Wallet' ? ' (محفظة)' : ' (نقدي)') + (p.Note ? ' — ' + p.Note : ''), 0, p.Amount));
@@ -636,7 +636,7 @@
         },
         extFormTitle(entry) {
             switch (entry.form) {
-                case 'return': return entry.key ? 'مرتجع ' + entry.key : 'مرتجع جديد';
+                case 'return': { const r = entry.key ? (this.data.Returns || []).find(x => x.ID === entry.key) : null; return entry.key ? 'مرتجع ' + (r ? this.docRef(r) : entry.key) : 'مرتجع جديد'; }
                 case 'count': return entry.key ? 'جرد ' + entry.key : 'جرد جديد';
                 case 'transfer': return entry.key ? 'تحويل ' + entry.key : 'تحويل جديد';
                 case 'po': { const p = entry.key ? (this.data.PurchaseOrders || []).find(x => x.ID === entry.key) : null; return entry.key ? 'أمر شراء ' + ((p && p.Doc_No) || entry.key) : 'أمر شراء جديد'; }

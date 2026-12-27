@@ -1201,7 +1201,12 @@ button.o-tag.active { background: var(--o-action-light); border-color: var(--o-a
 .o-track-box .o-qr-box svg { width: 92px; height: 92px; }
 
 /* POS additions */
-.pos-pricelist { height: 32px; max-width: 170px; font-size: 13px; }
+.o-select.pos-pricelist { height: 32px; min-height: 0; width: auto; min-width: 132px; max-width: 170px; padding-block: 0; line-height: 30px; font-size: 13px; }
+@media (max-width: 767.98px) {
+    /* the price list needs its place: the search moves to a line of its own */
+    .pos-topbar.two-rows { flex-wrap: wrap; height: auto; padding-block: calc(7px + var(--safe-top)) 7px; }
+    .pos-topbar.two-rows .pos-search { order: 9; flex: 1 0 100%; max-width: none; }
+}
 .pos-pricelist.active { border-color: var(--o-warning); background: var(--o-warning-bg); font-weight: 700; }
 .pos-points { margin-top: 4px; font-size: 12px; font-weight: 600; color: #a77b00; text-align: center; }
 [data-theme="dark"] .pos-points { color: #f0c062; }

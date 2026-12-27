@@ -546,7 +546,7 @@
             (D.PurchaseReturns || []).forEach(r => (U.parseJSON(r.Items_JSON, []) || []).forEach((it, i) => put('buyret', r._i + '-' + i, r, Object.assign(goods(it), { party: r.Supplier_Name || '', qty: -U.num(it.qty), price: U.num(it.cost), total: -r2(U.num(it.cost) * U.num(it.qty)), paid: r.Refund_Method === 'Cash' ? -r2(U.num(it.cost) * U.num(it.qty)) : 0, note: r.Reason || '', ref: this.docRef(r), admin: true }))));
             (D.CustDebts || []).forEach(d => put('debt', d._i, d, { what: 'مديونية', party: d.Customer, qty: 1, price: U.num(d.Amount), total: U.num(d.Amount), rest: U.num(d.Amount), note: d.Note || '', ref: d.Doc_No || '', open: () => this.openEntry('CustDebts', d) }));
             (D.CustPayments || []).forEach(p => { if (p.Method !== 'Scrap') put('collect', p._i, p, { what: 'سداد من الحساب', party: p.Customer, paid: U.num(p.Amount), note: p.Note || '', ref: p.Doc_No || '', wallet: p.Wallet_Name || '', open: () => this.openEntry('CustPayments', p) }); });
-            (D.InstPayments || []).forEach(p => put('inst', p._i, p, { what: 'تحصيل قسط', party: p.Customer || '', paid: U.num(p.Amount), ref: p.Contract_ID || '', wallet: p.Wallet_Name || '' }));
+            (D.InstPayments || []).forEach(p => put('inst', p._i, p, { what: 'تحصيل قسط', party: p.Customer || '', paid: U.num(p.Amount), ref: this.contractNo(p.Contract_ID), wallet: p.Wallet_Name || '' }));
             (D.Maintenance || []).forEach(m => {
                 const type = this.isCharge(m) ? 'charge' : 'repair', open = () => this.openMaintenance(m), pays = this.maintPays(m), what = this.jobLines(m).map(l => l.name).join('، ') || m.Issue || '';
                 if (m.Collected) {

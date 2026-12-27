@@ -453,7 +453,7 @@ window.ReportsMixin = (function () {
             run(app, from, to) {
                 const rows = [];
                 (app.data.CustPayments || []).filter(p => U.inRange(p.Date, from, to)).forEach(p => rows.push({ date: p.Date, ref: p.Doc_No || p.ID, kind: 'آجل', label: p.Customer, method: p.Method === 'Wallet' ? 'محفظة' : 'نقدي', user: p.User || '', amount: U.num(p.Amount) }));
-                (app.data.InstPayments || []).filter(p => U.inRange(p.Date, from, to)).forEach(p => rows.push({ date: p.Date, ref: p.Contract_ID, kind: 'قسط', label: p.Customer, method: p.Method === 'Wallet' ? 'محفظة' : 'نقدي', user: p.User || '', amount: U.num(p.Amount) }));
+                (app.data.InstPayments || []).filter(p => U.inRange(p.Date, from, to)).forEach(p => rows.push({ date: p.Date, ref: app.contractNo(p.Contract_ID), kind: 'قسط', label: p.Customer, method: p.Method === 'Wallet' ? 'محفظة' : 'نقدي', user: p.User || '', amount: U.num(p.Amount) }));
                 rows.sort((a, b) => String(b.date).localeCompare(String(a.date)));
                 return { kpis: [{ label: 'إجمالي التحصيل', value: U.sum(rows, r => r.amount), type: 'money' }, { label: 'تحصيل آجل', value: U.sum(rows.filter(r => r.kind === 'آجل'), r => r.amount), type: 'money' }, { label: 'تحصيل أقساط', value: U.sum(rows.filter(r => r.kind === 'قسط'), r => r.amount), type: 'money' }],
                     columns: [{ key: 'date', label: 'التاريخ', type: 'datetime' }, text('ref', 'المرجع', { cls: 'ltr' }), { key: 'kind', label: 'النوع', type: 'badge', badge: r => ({ text: r.kind, cls: r.kind === 'قسط' ? 'badge-info' : 'badge-brand' }) }, text('label', 'العميل'), text('method', 'الطريقة'), text('user', 'بواسطة'), money('amount', 'المبلغ')], rows };

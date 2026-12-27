@@ -23,6 +23,8 @@
         memSet(k, v) { localStorage.setItem('wsh_' + U.shopNow() + '_' + k, v); },
         memDel(k) { localStorage.removeItem('wsh_' + U.shopNow() + '_' + k); },
         addDays(key, n) { const d = new Date(key + 'T00:00:00'); d.setDate(d.getDate() + n); return U.dayKey(d); },
+        /** The same day n months later; the last day of the month when that month is shorter (31 January → 28 February). */
+        addMonths(key, n) { const d = new Date(key + 'T00:00:00'), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return U.dayKey(d); },
         weekStart() { const d = new Date(); d.setDate(d.getDate() - d.getDay()); return U.dayKey(d); },
         weekEnd() { return U.addDays(U.weekStart(), 6); },
         monthStart() { const d = new Date(); return U.dayKey(new Date(d.getFullYear(), d.getMonth(), 1)); },
@@ -32,7 +34,7 @@
 
         num(v) { const n = Number(v); return isFinite(n) ? n : 0; },
         /** Digits grouped; a minus keeps its place on the left of the number inside Arabic text. */
-        int(v) { const n = U.num(v); return (n < 0 ? '\u200E' : '') + n.toLocaleString('en-US', { maximumFractionDigits: 2 }); },
+        int(v) { const n = Math.round(U.num(v) * 100) / 100 || 0; return (n < 0 ? '\u200E' : '') + n.toLocaleString('en-US', { maximumFractionDigits: 2 }); },
         money(v) { return U.int(v) + ' ج'; },
         date(v) {
             if (!v) return '';

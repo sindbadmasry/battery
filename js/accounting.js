@@ -84,14 +84,14 @@ window.AccountingMixin = (function () {
                 const sale = c.Invoice_ID ? salesByKey[c.Invoice_ID] : null;
                 if (sale) {
                     const interest = r2(U.num(c.Total) - penSum - (U.num(sale.Total) - this.salePaid(sale)));
-                    if (interest) mv('CI' + c.ID, c.Date || sale.Date, 'الأقساط', c.ID, 'فوائد عقد ' + c.ID + ' — ' + (c.Customer || ''), [dr('1110', interest), cr('4300', interest)]);
+                    if (interest) mv('CI' + c.ID, c.Date || sale.Date, 'الأقساط', this.docRef(c), 'فوائد عقد ' + this.docRef(c) + ' — ' + (c.Customer || ''), [dr('1110', interest), cr('4300', interest)]);
                 } else {
                     const base = r2(U.num(c.Total) - penSum);
-                    if (base) mv('CI' + c.ID, c.Date || (sched[0] || {}).dueDate, 'الأقساط', c.ID, 'عقد تقسيط مستقل ' + c.ID + ' — ' + (c.Customer || ''), [dr('1110', base), cr('3010', base)]);
+                    if (base) mv('CI' + c.ID, c.Date || (sched[0] || {}).dueDate, 'الأقساط', this.docRef(c), 'عقد تقسيط مستقل ' + this.docRef(c) + ' — ' + (c.Customer || ''), [dr('1110', base), cr('3010', base)]);
                 }
-                pen.forEach((x, i) => mv('CP' + c.ID + '-' + i, x.dueDate, 'الأقساط', c.ID, 'غرامة تأخير عقد ' + c.ID, [dr('1110', U.num(x.amount)), cr('4300', U.num(x.amount))]));
+                pen.forEach((x, i) => mv('CP' + c.ID + '-' + i, x.dueDate, 'الأقساط', this.docRef(c), 'غرامة تأخير عقد ' + this.docRef(c), [dr('1110', U.num(x.amount)), cr('4300', U.num(x.amount))]));
             });
-            (D.InstPayments || []).forEach(p => mv('IP' + (p.ID || p._i), p.Date, 'الأقساط', p.ID || '', 'تحصيل قسط — عقد ' + (p.Contract_ID || '') + ' — ' + (p.Customer || ''), [dr(pay(p.Method, p.Wallet_Name), U.num(p.Amount)), cr('1110', U.num(p.Amount))]));
+            (D.InstPayments || []).forEach(p => mv('IP' + (p.ID || p._i), p.Date, 'الأقساط', p.ID || '', 'تحصيل قسط — عقد ' + this.contractNo(p.Contract_ID) + ' — ' + (p.Customer || ''), [dr(pay(p.Method, p.Wallet_Name), U.num(p.Amount)), cr('1110', U.num(p.Amount))]));
             (D.CustPayments || []).forEach(p => mv('CP' + p.ID, p.Date, 'تحصيلات العملاء', p.Doc_No || p.ID, (p.Method === 'Scrap' ? 'بطاريات قديمة خصماً من حساب ' : 'تحصيل من العميل ') + (p.Customer || ''), [dr(p.Method === 'Scrap' ? '1200' : fund(p, p.Method, p.Wallet_Name), U.num(p.Amount)), cr('1100', U.num(p.Amount))]));
             // what customers owed before the program
             (D.CustDebts || []).forEach(x => mv('DB' + x.ID, x.Date, 'مديونيات سابقة', x.ID, 'مديونية سابقة — ' + (x.Customer || ''), [dr('1100', U.num(x.Amount)), cr('3010', U.num(x.Amount))]));
@@ -101,7 +101,7 @@ window.AccountingMixin = (function () {
             (D.Returns || []).forEach(r => {
                 const T = U.num(r.Total), vat = r.VAT !== undefined ? U.num(r.VAT) : 0, cost = U.num(r.Cost);
                 const to = r.Refund_Method === 'Debt' ? '1100' : pay(r.Refund_Method, r.Refund_Method === 'Wallet');
-                mv('R' + (r.ID || r._i), r.Date, 'المرتجعات', r.Doc_No || r.ID || '', 'مرتجع فاتورة ' + (r.Invoice_ID || '') + ' — ' + (r.Customer || 'عميل نقدي'),
+                mv('R' + (r.ID || r._i), r.Date, 'المرتجعات', r.Doc_No || r.ID || '', 'مرتجع فاتورة ' + this.invoiceNo(r.Invoice_ID) + ' — ' + (r.Customer || 'عميل نقدي'),
                     [dr('4020', T - vat), dr('2100', vat), cr(to, T), dr('1200', cost), cr('5010', cost)], { form: 'return', rec: r });
             });
             // purchases

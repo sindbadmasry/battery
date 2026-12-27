@@ -177,8 +177,8 @@
         async submitVariants() {
             const f = this.vf;
             if (!f.parent.trim()) return this.showToast('اكتب اسم المنتج الأساسي', 'error');
-            if (!f.rows.length) return this.showToast('اكتب قيم الخصائص ثم اضغط توليد', 'error');
-            const ok = await this.apiWrite('createVariants', { parent: f.parent, category: f.category, kind: f.kind, base: f.base, minStock: f.minStock, rows: f.rows }, 'تم إنشاء ' + f.rows.length + ' متغير');
+            if (!f.rows.length) return this.showToast('اكتب المقاسات ثم اضغط «تجهيز القائمة»', 'error');
+            const ok = await this.apiWrite('createVariants', { parent: f.parent, category: f.category, kind: f.kind, base: f.base, minStock: f.minStock, rows: f.rows }, 'تمت إضافة ' + f.rows.length + ' صنف');
             if (ok) this.closeDialog();
         },
         variantsOf(p) { const parent = p && (p.Parent || p.Product_Name); return parent ? (this.data.Inventory || []).filter(i => i.Parent === parent) : []; },
@@ -343,7 +343,7 @@
         // =================================================================
         openContractInfo(c) {
             this.openGForm({
-                title: 'ملف العقد ' + c.ID, icon: 'fa-folder-open', size: 'lg', data: Object.assign({ id: c.ID }, c),
+                title: 'ملف العقد ' + this.docRef(c), icon: 'fa-folder-open', size: 'lg', data: Object.assign({ id: c.ID }, c),
                 fields: [
                     { k: 'Phone', label: 'هاتف العميل', type: 'tel' }, { k: 'National_ID', label: 'الرقم القومي للعميل' }, { k: 'Address', label: 'عنوان العميل' }, { k: 'Job', label: 'جهة العمل' },
                     { k: 'Guarantor_Name', label: 'اسم الضامن' }, { k: 'Guarantor_Phone', label: 'هاتف الضامن', type: 'tel' }, { k: 'Guarantor_ID', label: 'الرقم القومي للضامن' }, { k: 'Guarantor_Address', label: 'عنوان الضامن' },

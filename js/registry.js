@@ -217,9 +217,9 @@ window.RegistryMixin = {
                     { key: 'size', label: 'المقاس', value: r => r.Size || '', sortValue: r => Act.sizeOrder(r.Size || ''), cls: 'ltr', mobile: false },
                     { key: 'Origin', label: 'المنشأ', mobile: false },
                     { key: 'Stock', label: 'الكمية', type: 'number', value: r => (Act.noStock(r) ? '' : U.num(r.Stock)), sum: true },
-                    money('Cost_Price', 'التكلفة', { admin: true, sum: false, mobile: false }),
+                    money('Cost_Price', 'التكلفة', { admin: true, sum: false, mobile: false, blank: true }),
                     money('Selling_Price', 'سعر البيع', { sum: false }),
-                    money('value', 'قيمة المخزون', { admin: true, value: r => U.num(r.Stock) * U.num(r.Cost_Price), mobile: false })
+                    money('value', 'قيمة المخزون', { admin: true, value: r => U.num(r.Stock) * U.num(r.Cost_Price), mobile: false, blank: true })
                 ],
                 rowClass: r => Act.noStock(r) || Act.kindOf(r) === 'scrap' ? '' : U.num(r.Stock) <= 0 ? 'row-danger' : app.isShort(r) ? 'row-warning' : '',
                 kanban: {
@@ -683,7 +683,7 @@ window.RegistryMixin = {
             {
                 id: 'installments.due', app: 'installments', title: 'الاستحقاقات', views: ['list', 'kanban'],
                 records: () => app.allInstallmentsList,
-                searchFields: ['customer', 'phone', 'invoiceId', 'contractId'],
+                searchFields: ['customer', 'phone', 'no', 'invoiceId', 'contractId'],
                 dateField: 'dueDate',
                 defaultFilters: ['today', 'late'],
                 defaultSort: { key: 'dueDate', dir: 'asc' },
@@ -703,7 +703,7 @@ window.RegistryMixin = {
                     { key: 'customer', label: 'العميل', cls: 'fw-semibold' },
                     { key: 'phone', label: 'الهاتف', cls: 'ltr', mobile: false },
                     { key: 'sched', label: 'القسط', value: r => r.schedIndex + '/' + r.totalCount, mobile: false },
-                    { key: 'invoiceId', label: 'الفاتورة', mobile: false },
+                    { key: 'no', label: 'العقد', cls: 'ltr', mobile: false },
                     { key: 'state', label: 'الحالة', type: 'badge', badge: r => app.instLineState(r) },
                     money('amount', 'المبلغ')
                 ],
@@ -723,7 +723,7 @@ window.RegistryMixin = {
             {
                 id: 'installments.contracts', app: 'installments', title: 'عقود التقسيط', views: ['list', 'kanban'],
                 records: () => app.data.Installments || [],
-                searchFields: ['Customer', 'ID', 'Invoice_ID', 'Phone'],
+                searchFields: ['Customer', 'Doc_No', 'ID', 'Invoice_ID', 'Phone'],
                 defaultFilters: ['running', 'late'],
                 filters: [
                     { id: 'running', label: 'جارية', group: 's', fn: r => app.contractState(r).key === 'running' },
@@ -732,7 +732,7 @@ window.RegistryMixin = {
                 ],
                 groupBys: [{ id: 'state', label: 'الحالة', fn: r => app.contractState(r).text }, { id: 'customer', label: 'العميل', fn: r => r.Customer }],
                 columns: [
-                    { key: 'ID', label: 'العقد', cls: 'fw-semibold' },
+                    { key: 'ID', label: 'العقد', cls: 'fw-semibold', value: r => app.docRef(r) },
                     { key: 'Customer', label: 'العميل' },
                     { key: 'next', label: 'القسط القادم', value: r => (app.nextDue(r) || {}).dueDate || '', type: 'date', mobile: false },
                     { key: 'state', label: 'الحالة', type: 'badge', badge: r => app.contractState(r) },
@@ -744,7 +744,7 @@ window.RegistryMixin = {
                 kanban: {
                     avatar: r => r.Customer,
                     title: r => r.Customer,
-                    sub: r => 'عقد ' + r.ID + ' • المتبقي ' + U.money(app.contractRemaining(r)),
+                    sub: r => 'عقد ' + app.docRef(r) + ' • المتبقي ' + U.money(app.contractRemaining(r)),
                     progress: r => U.num(r.Total) ? Math.min(100, U.num(r.Paid) / U.num(r.Total) * 100) : 0,
                     badge: r => app.contractState(r),
                     amount: r => U.money(r.Total),
@@ -867,7 +867,7 @@ window.RegistryMixin = {
                 ],
                 kanban: {
                     title: r => app.wTxLabel(r) + ' - ' + (r.Wallet_Name || r.Name || ''),
-                    sub: r => U.datetime(r.Date) + (r.Customer_Phone ? ' • ' + r.Customer_Phone : '') + (r.Notes ? ' • ' + r.Notes : ''),
+                    sub: r => U.datetime(r.Date) + (r.Customer_Phone ? ' • ' + r.Customer_Phone : '') + (r.Notes ? ' • ' + app.shortRefs(r.Notes) : ''),
                     badge: r => r.Reversed ? { text: 'ملغاة', cls: '' } : null,
                     amount: r => U.money(r.Amount),
                     color: r => app.walletTxSign(r) > 0 ? 'success' : 'danger'
@@ -1250,6 +1250,7 @@ window.RegistryMixin = {
                 searchFields: ['Name', 'Category', 'ID'],
                 dateField: 'Date',
                 defaultSort: { key: 'Date', dir: 'desc' },
+                defaultFilters: ['active'],                       // its totals are the asset accounts of the balance sheet
                 filters: [{ id: 'active', label: 'قيد الاستخدام', group: 's', fn: r => r.Status !== 'disposed' }, { id: 'disposed', label: 'مستبعدة', group: 's', fn: r => r.Status === 'disposed' }],
                 groupBys: [{ id: 'cat', label: 'الفئة', fn: r => r.Category || 'غير مصنف' }],
                 columns: [
