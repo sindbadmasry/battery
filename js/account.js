@@ -111,7 +111,9 @@
         /** Called with every change of the data: the user's own record and the workshop's may have changed. */
         _followAccount(ev) {
             if (ev.shop) {
+                const was = this.shopRec;
                 this.shopRec = ev.shop;
+                if (was && was.Paid_Until !== ev.shop.Paid_Until && this.subData.loaded) this.loadSubscription();        // renewed while its screen is open
                 if (ev.shop.Name && ev.shop.Name !== U.memGet('name')) U.memSet('name', ev.shop.Name);
             }
             const me = ev.tables.Users.find(u => u._id === this.user.uid);

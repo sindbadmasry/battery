@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="theme-color" content="#1E3A5F">
+    <meta name="robots" content="noindex">
+    <title>إدارة المنصة — الورشة</title>
+    <link rel="icon" href="icon-192.png">
+    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+    <link rel="stylesheet" href="css/odoo.css?v=1.0.0">
+    <link rel="stylesheet" href="css/platform.css?v=1.0.0">
+    <script src="vendor/firebase/firebase-app-compat.js"></script>
+    <script src="vendor/firebase/firebase-auth-compat.js"></script>
+    <script src="vendor/firebase/firebase-firestore-compat.js"></script>
+    <script src="js/firebase-config.js?v=1.0.0"></script>
+    <script src="js/local-db.js?v=1.0.0"></script>
+    <script src="js/util.js?v=1.0.0"></script>
+    <script src="js/plans.js?v=1.0.0"></script>
+    <script src="js/activity.js?v=1.0.0"></script>
+    <script src="js/platform.js?v=1.0.0"></script>
+    <script src="vendor/alpine.min.js" defer></script>
+</head>
+
+<body x-data="platformApp()">
+
+    <!-- ================================================================== BEFORE SIGNING IN -->
+    <template x-if="gate !== 'in'">
+        <div class="o-login">
+            <div class="o-login-card text-center" x-show="gate === 'wait'"><i class="fa-solid fa-spinner fa-spin fs-3 text-brand"></i></div>
+            <form class="o-login-card" x-show="gate === 'login'" x-cloak @submit.prevent="signIn()" data-gate="login">
+                <div class="o-login-logo"><i class="fa-solid fa-layer-group"></i></div>
+                <h2 class="text-center fs-4">إدارة المنصة</h2>
+                <p class="text-center text-muted small mb-2">لصاحب البرنامج فقط. الورش تدخل من <a href="./">البرنامج نفسه</a>.</p>
+                <div class="o-alert warning" x-show="gateNote" x-text="gateNote"></div>
+                <label for="p-mail">البريد الإلكتروني</label>
+                <input id="p-mail" type="email" class="o-input o-boxed ltr" x-model="f.email" autocomplete="username" required>
+                <label for="p-pass">كلمة المرور</label>
+                <input id="p-pass" type="password" class="o-input o-boxed ltr" x-model="f.password" autocomplete="current-password" required>
+                <button class="btn btn-primary btn-lg btn-block mt-4" :disabled="busy"><i class="fa-solid" :class="busy ? 'fa-spinner fa-spin' : 'fa-right-to-bracket'"></i> دخول</button>
+                <button type="button" class="btn btn-link btn-block mt-1" :disabled="busy" @click="forgot()" x-show="!localMode">نسيت كلمة المرور</button>
+            </form>
+            <form class="o-login-card" x-show="gate === 'setup'" x-cloak @submit.prevent="setup()" data-gate="setup">
+                <div class="o-login-logo"><i class="fa-solid fa-layer-group"></i></div>
+                <h2 class="text-center fs-4">أول تشغيل للمنصة</h2>
+                <p class="text-center text-muted small mb-2">أنشئ حسابك كصاحب البرنامج. بعدها الورش تقدر تسجل، وتديرها كلها من هنا.</p>
+                <div class="o-alert info" x-show="localMode">معاينة على هذا الجهاز: لم تُربط قاعدة البيانات السحابية بعد.</div>
+                <label for="s-name">اسم البرنامج</label>
+                <input id="s-name" class="o-input o-boxed" x-model="f.name" required>
+                <label for="s-mail">بريدك الإلكتروني</label>
+                <input id="s-mail" type="email" class="o-input o-boxed ltr" x-model="f.email" autocomplete="username" required>
+                <label for="s-pass">كلمة المرور (6 أحرف على الأقل)</label>
+                <input id="s-pass" type="password" class="o-input o-boxed ltr" x-model="f.password" autocomplete="new-password" minlength="6" required>
+                <label for="s-pass2">تأكيد كلمة المرور</label>
+                <input id="s-pass2" type="password" class="o-input o-boxed ltr" x-model="f.password2" autocomplete="new-password" required>
+                <label for="s-phone">واتساب الدعم (يظهر للورش)</label>
+                <input id="s-phone" type="tel" class="o-input o-boxed ltr" x-model="f.phone">
+                <button class="btn btn-primary btn-lg btn-block mt-4" :disabled="busy"><i class="fa-solid" :class="busy ? 'fa-spinner fa-spin' : 'fa-check'"></i> ابدأ</button>
+            </form>
+        </div>
+    </template>
+
+    <!-- ================================================================== THE PLATFORM -->
+    <template x-if="gate === 'in'">
+        <div class="o-web-client">
+            <nav class="o-navbar">
+                <span class="o-nav-btn o-nav-brand"><i class="fa-solid fa-layer-group"></i> <span class="d-mobile-none" x-text="settings.Name"></span></span>
+                <div class="p-tabs">
+                    <button class="o-nav-btn" :class="tab === 'shops' ? 'active' : ''" @click="tab = 'shops'" data-tab="shops">الورش</button>
+                    <button class="o-nav-btn" :class="tab === 'requests' ? 'active' : ''" @click="tab = 'requests'" data-tab="requests">الطلبات <span class="p-dot" x-show="requests.length" x-text="requests.length"></span></button>
+                    <button class="o-nav-btn" :class="tab === 'payments' ? 'active' : ''" @click="tab = 'payments'" data-tab="payments">المدفوعات</button>
+                    <button class="o-nav-btn" :class="tab === 'settings' ? 'active' : ''" @click="tab = 'settings'; resetSettings()" data-tab="settings">الإعدادات</button>
+                </div>
+                <div class="o-systray"><button class="o-nav-btn" @click="signOut()" title="تسجيل الخروج"><i class="fa-solid fa-power-off"></i></button></div>
+            </nav>
+            <div class="o-offline-banner" x-show="localMode">معاينة على هذا الجهاز: الورش هنا هي المسجلة على نفس المتصفح</div>
+
+            <main class="p-main">
+                <!-- ---------- workshops ---------- -->
+                <template x-if="tab === 'shops'">
+                    <div>
+                        <div class="p-kpis">
+                            <button class="o-kpi" @click="filter = 'all'"><span class="o-kpi-label"><i class="fa-solid fa-store"></i> كل الورش</span><span class="o-kpi-value" x-text="counts.all" data-kpi="all"></span></button>
+                            <button class="o-kpi" @click="filter = 'on'"><span class="o-kpi-label"><i class="fa-solid fa-circle-check"></i> مشتركة</span><span class="o-kpi-value" x-text="counts.on" data-kpi="on"></span></button>
+                            <button class="o-kpi" @click="filter = 'soon'"><span class="o-kpi-label"><i class="fa-solid fa-hourglass-half"></i> تنتهي خلال أسبوع</span><span class="o-kpi-value" x-text="counts.soon"></span></button>
+                            <button class="o-kpi" @click="tab = 'payments'"><span class="o-kpi-label"><i class="fa-solid fa-coins"></i> إيراد الشهر</span><span class="o-kpi-value" x-text="U.money(thisMonth)" data-kpi="month"></span></button>
+                        </div>
+                        <div class="p-bar">
+                            <label class="p-search"><i class="fa-solid fa-magnifying-glass text-muted"></i><input type="search" x-model="q" placeholder="ابحث بالاسم أو الكود أو الموبايل" data-search></label>
+                            <button class="btn btn-primary" @click="openAdd()" data-add><i class="fa-solid fa-plus"></i> ورشة جديدة</button>
+                            <button class="btn btn-light" @click="exportShops()" :disabled="!list.length"><i class="fa-solid fa-file-csv"></i> <span class="d-mobile-none">تصدير</span></button>
+                        </div>
+                        <div class="p-chips"><template x-for="x in filters" :key="x[0]"><button class="o-chip" :class="filter === x[0] ? 'active' : ''" @click="filter = x[0]" :data-filter="x[0]"><span x-text="x[1]"></span> <b x-text="counts[x[0]]"></b></button></template></div>
+                        <div class="o-card">
+                            <template x-for="w in list" :key="w.Code">
+                                <button class="p-shop" @click="open(w)" :data-shop="w.Code">
+                                    <span class="p-shop-name"><b x-text="w.Name"></b><small><span class="ltr" x-text="w.Code"></span> • <span class="ltr" x-text="w.Phone || 'بدون موبايل'"></span></small></span>
+                                    <span class="p-shop-state"><span class="badge" :class="badge(w).cls" x-text="badge(w).text"></span></span>
+                                    <span class="p-shop-until"><b x-text="until(w)"></b><small x-text="left(w)"></small></span>
+                                    <span class="p-shop-seen"><small>آخر استخدام</small><span x-text="seen(w)"></span></span>
+                                </button>
+                            </template>
+                            <div class="o-empty-hint" x-show="loaded && !list.length"><i class="fa-solid fa-store"></i><span x-text="shops.length ? 'لا توجد ورش بهذا البحث' : 'لسه مفيش ورش مسجلة. ابعت رابط التسجيل لعملائك من الإعدادات، أو افتح لهم حساب من «ورشة جديدة».'"></span></div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- ---------- renewal requests ---------- -->
+                <template x-if="tab === 'requests'">
+                    <div class="p-narrow">
+                        <template x-for="r in requests" :key="r.Shop">
+                            <div class="o-card p-req" :data-request="r.Shop">
+                                <div class="flex-1"><b x-text="r.Name"></b> <small class="text-muted ltr" x-text="r.Shop"></small>
+                                    <div><span x-text="r.Plan_Name + ' — ' + U.money(r.Price)"></span></div>
+                                    <small class="text-muted" x-text="[U.datetime(r.Created), r.Method, r.Ref ? 'رقم العملية: ' + r.Ref : '', r.Note].filter(Boolean).join(' • ')"></small></div>
+                                <div class="d-flex gap-1 flex-wrap"><button class="btn btn-primary btn-sm" @click="openRequest(r)" data-accept><i class="fa-solid fa-check"></i> تأكيد الدفع</button><button class="btn btn-light btn-sm" @click="wa(r.Phone, 'السلام عليكم، بخصوص طلب تجديد اشتراك «' + r.Name + '»')"><i class="fa-brands fa-whatsapp"></i></button><button class="btn btn-link btn-sm text-danger" @click="dropRequest(r)">رفض</button></div>
+                            </div>
+                        </template>
+                        <div class="o-empty-hint" x-show="!requests.length"><i class="fa-solid fa-inbox"></i>لا توجد طلبات تجديد</div>
+                    </div>
+                </template>
+
+                <!-- ---------- payments ---------- -->
+                <template x-if="tab === 'payments'">
+                    <div>
+                        <div class="p-bar"><h3 class="flex-1">المدفوعات</h3><button class="btn btn-light" @click="exportPayments()" :disabled="!payments.length"><i class="fa-solid fa-file-csv"></i> تصدير</button></div>
+                        <div class="p-chips"><template x-for="m in months.slice(0, 12)" :key="m.k"><span class="o-chip"><span class="ltr" x-text="m.k"></span> <b x-text="U.money(m.sum)"></b></span></template></div>
+                        <div class="o-card o-table-wrap">
+                            <table class="o-list-table"><thead><tr><th>التاريخ</th><th>الورشة</th><th>الباقة</th><th class="text-end">المبلغ</th><th>الطريقة</th><th>ساري حتى</th><th>ملاحظة</th></tr></thead>
+                                <tbody><template x-for="p in payments" :key="p.ID"><tr><td x-text="U.date(p.Created)"></td><td x-text="p.Name + ' (' + p.Shop + ')'"></td><td x-text="p.Plan_Name"></td><td class="o-num-cell" x-text="U.money(p.Amount)"></td><td x-text="[p.Method, p.Ref].filter(Boolean).join(' • ') || '—'"></td><td x-text="U.date(p.Until)"></td><td x-text="p.Note"></td></tr></template></tbody></table>
+                            <div class="o-empty-hint" x-show="!payments.length"><i class="fa-solid fa-receipt"></i>لا توجد مدفوعات بعد</div>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- ---------- settings ---------- -->
+                <template x-if="tab === 'settings' && sf">
+                    <div class="p-narrow">
+                        <form class="o-card o-card-body" @submit.prevent="saveSettings()" data-settings>
+                            <h3 class="mb-2">البرنامج والتسجيل</h3>
+                            <div class="o-field-row"><label class="o-field-label">اسم البرنامج</label><div class="o-field-value"><input class="o-input" x-model="sf.Name"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">واتساب الدعم</label><div class="o-field-value"><input type="tel" class="o-input ltr" x-model="sf.Support_Phone" data-set="Support_Phone"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">أيام التجربة المجانية</label><div class="o-field-value"><input type="number" min="1" max="90" class="o-input" style="max-width:120px" x-model="sf.Trial_Days" data-set="Trial_Days"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">تسجيل ورش جديدة</label><div class="o-field-value d-flex align-items-center gap-2"><label class="o-toggle"><input type="checkbox" x-model="sf.Signup" data-set="Signup"><span></span></label><span class="small text-muted" x-text="sf.Signup ? 'مفتوح: أي ورشة تسجل بنفسها' : 'مقفول: أنت بس اللي تفتح الحسابات'"></span></div></div>
+                            <h3 class="mt-3 mb-2">الباقات والأسعار</h3>
+                            <div class="p-plans">
+                                <div class="p-plan head"><span>الاسم</span><span>شهور</span><span>السعر</span><span>مستخدمين</span><span></span></div>
+                                <template x-for="(p, i) in sf.Plans" :key="p.id">
+                                    <div class="p-plan" :data-plan-row="i"><input class="o-input" x-model="p.name" placeholder="مثال: سنة" aria-label="اسم الباقة"><input type="number" min="1" class="o-input" x-model="p.months" aria-label="عدد الشهور"><input type="number" min="0" class="o-input" x-model="p.price" placeholder="0" aria-label="السعر"><input type="number" min="0" class="o-input" x-model="p.users" placeholder="مفتوح" aria-label="أقصى عدد مستخدمين"><button type="button" class="btn btn-link btn-icon btn-sm text-danger" @click="sf.Plans.splice(i, 1)" title="حذف"><i class="fa-solid fa-trash"></i></button></div>
+                                </template>
+                                <button type="button" class="btn btn-link btn-sm" @click="addPlan()"><i class="fa-solid fa-plus"></i> باقة</button>
+                            </div>
+                            <h3 class="mt-3 mb-1">طريقة الدفع</h3>
+                            <p class="small text-muted">تظهر للورشة في شاشة الاشتراك: رقم المحفظة أو إنستاباي أو الحساب البنكي.</p>
+                            <textarea class="o-textarea o-boxed" rows="3" x-model="sf.Pay_Info" placeholder="مثال: إنستاباي على الرقم ...، وابعت رقم العملية في طلب التجديد" data-set="Pay_Info"></textarea>
+                            <button class="btn btn-primary mt-3" :disabled="busy" data-save-settings><i class="fa-solid fa-floppy-disk"></i> حفظ</button>
+                        </form>
+                        <div class="o-card o-card-body mt-3">
+                            <h3 class="mb-1">رابط التسجيل للعملاء</h3>
+                            <p class="small text-muted ltr" style="overflow-wrap:anywhere" x-text="base + '?signup'"></p>
+                            <div class="d-flex gap-1 mt-1"><button class="btn btn-light btn-sm" @click="copy(base + '?signup')"><i class="fa-regular fa-copy"></i> نسخ</button><button class="btn btn-success btn-sm" @click="wa('', 'برنامج إدارة ورش الإطارات والبطاريات: سجّل ورشتك وجرّبه ' + settings.Trial_Days + ' يوم مجاناً\n' + base + '?signup')"><i class="fa-brands fa-whatsapp"></i> إرسال</button></div>
+                        </div>
+                        <form class="o-card o-card-body mt-3" @submit.prevent="changePassword()">
+                            <h3 class="mb-1">حسابك</h3><p class="small text-muted ltr" x-text="me.email"></p>
+                            <div class="o-field-row"><label class="o-field-label">كلمة المرور الحالية</label><div class="o-field-value"><input type="password" class="o-input ltr" x-model="pw.current" autocomplete="current-password"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">الجديدة</label><div class="o-field-value"><input type="password" class="o-input ltr" x-model="pw.next" autocomplete="new-password"></div></div>
+                            <div class="o-field-row"><label class="o-field-label">تأكيدها</label><div class="o-field-value"><input type="password" class="o-input ltr" x-model="pw.next2" autocomplete="new-password"></div></div>
+                            <button class="btn btn-light btn-sm mt-2" :disabled="busy || !pw.current || !pw.next">تغيير كلمة المرور</button>
+                        </form>
+                    </div>
+                </template>
+            </main>
+        </div>
+    </template>
+
+    <!-- ================================================================== ONE WORKSHOP -->
+    <template x-if="s">
+        <div class="o-dialog-backdrop" @click.self="s = null">
+            <div class="o-dialog lg" data-shop-dialog>
+                <div class="o-dialog-header"><h4><span x-text="s.Name"></span> <span class="badge" :class="badge(s).cls" x-text="badge(s).text" data-state></span></h4><button class="btn btn-link btn-icon" @click="s = null" title="إغلاق"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-sub-facts mt-0">
+                        <div><small>الكود</small><b class="ltr" x-text="s.Code"></b></div>
+                        <div><small>ساري حتى</small><b x-text="until(s)" data-until></b></div>
+                        <div><small>سجّل يوم</small><b x-text="U.date(s.Created)"></b></div>
+                        <div><small>آخر استخدام</small><b x-text="seen(s)"></b></div>
+                    </div>
+                    <div class="d-flex gap-1 flex-wrap mb-3">
+                        <button class="btn btn-light btn-sm" @click="wa(s.Phone, '')" :disabled="!s.Phone"><i class="fa-brands fa-whatsapp"></i> <span class="ltr" x-text="s.Phone || 'بدون موبايل'"></span></button>
+                        <button class="btn btn-light btn-sm" @click="remind(s)" :disabled="!s.Phone || !s.Paid_Until"><i class="fa-solid fa-bell"></i> تذكير بالتجديد</button>
+                        <button class="btn btn-light btn-sm" @click="addDays(7)" :disabled="busy || !s.Paid_Until" data-days="7">+7 أيام</button>
+                        <button class="btn btn-light btn-sm" @click="addDays(14)" :disabled="busy || !s.Paid_Until">+14 يوم</button>
+                    </div>
+
+                    <div class="o-separator mt-0"><i class="fa-solid fa-rotate text-brand"></i> تجديد الاشتراك</div>
+                    <form class="o-goods-grid" @submit.prevent="saveRenew()">
+                        <label><span>الباقة</span><select class="o-select o-boxed" :value="renew.plan" @change="pick($event.target.value)" data-renew="plan"><template x-for="p in (settings.Plans || [])" :key="p.id"><option :value="p.id" x-text="p.name" :selected="p.id === renew.plan"></option></template></select></label>
+                        <label><span>شهور</span><input type="number" min="1" max="60" class="o-input o-boxed" x-model="renew.months" data-renew="months"></label>
+                        <label><span>المبلغ المدفوع</span><input type="number" min="0" class="o-input o-boxed" x-model="renew.amount" data-renew="amount"></label>
+                        <label><span>أقصى مستخدمين</span><input type="number" min="0" class="o-input o-boxed" x-model="renew.users" placeholder="مفتوح" data-renew="users"></label>
+                        <label><span>طريقة الدفع</span><input class="o-input o-boxed" x-model="renew.method" list="p-methods" data-renew="method"></label>
+                        <label><span>رقم العملية</span><input class="o-input o-boxed" x-model="renew.ref"></label>
+                        <label><span>ملاحظة لك</span><input class="o-input o-boxed" x-model="renew.note"></label>
+                        <button class="btn btn-primary" :disabled="busy" data-renew-save><i class="fa-solid fa-check"></i> <span x-text="'جدّد لحد ' + U.date(renewUntil)"></span></button>
+                    </form>
+                    <datalist id="p-methods"><option>إنستاباي</option><option>محفظة موبايل</option><option>تحويل بنكي</option><option>كاش</option></datalist>
+
+                    <div class="o-separator"><i class="fa-solid fa-sliders text-brand"></i> ضبط يدوي</div>
+                    <form class="o-goods-grid" @submit.prevent="saveEdit()">
+                        <label><span>ساري حتى (فاضي = بدون نهاية)</span><input type="date" class="o-input o-boxed" x-model="edit.until" data-edit="until"></label>
+                        <label><span>أقصى مستخدمين</span><input type="number" min="0" class="o-input o-boxed" x-model="edit.users" placeholder="مفتوح" data-edit="users"></label>
+                        <button class="btn btn-secondary" :disabled="busy" data-edit-save>حفظ</button>
+                    </form>
+
+                    <div class="o-separator"><i class="fa-solid fa-users text-brand"></i> المستخدمون</div>
+                    <template x-for="u in users" :key="u.uid"><div class="o-mini-row"><span><b x-text="u.Username"></b> <small class="text-muted" x-text="u.Role === 'admin' ? 'مدير' : 'موظف'"></small></span><button class="btn btn-link btn-sm" :class="u.Active === false ? '' : 'text-danger'" :disabled="busy" @click="toggleUser(u)" x-text="u.Active === false ? 'تشغيل' : 'إيقاف'"></button></div></template>
+                    <details class="mt-2"><summary class="small text-action cursor-pointer">صاحب الورشة نسي كلمة المرور؟ اعمل له دخول مدير جديد</summary>
+                        <form class="o-goods-grid mt-1" @submit.prevent="addLogin()" data-new-login>
+                            <label><span>اسم مستخدم جديد</span><input class="o-input o-boxed" x-model="login.username" autocomplete="off"></label>
+                            <label><span>كلمة المرور</span><input class="o-input o-boxed ltr" x-model="login.password" autocomplete="off"></label>
+                            <button class="btn btn-secondary" :disabled="busy">إنشاء الدخول</button>
+                        </form>
+                    </details>
+
+                    <div class="o-separator"><i class="fa-solid fa-receipt text-brand"></i> مدفوعاتها</div>
+                    <template x-for="p in paidBy(s.Code)" :key="p.ID"><div class="o-mini-row"><span x-text="U.date(p.Created) + ' — ' + p.Plan_Name + (p.Method ? ' — ' + p.Method : '')"></span><b x-text="U.money(p.Amount)"></b></div></template>
+                    <p class="small text-muted" x-show="!paidBy(s.Code).length">لا توجد مدفوعات.</p>
+
+                    <div class="o-separator"><i class="fa-solid fa-note-sticky text-brand"></i> ملاحظات لك (لا تظهر للورشة)</div>
+                    <textarea class="o-textarea o-boxed" rows="2" x-model="note"></textarea>
+                    <button class="btn btn-light btn-sm mt-1" :disabled="busy" @click="saveNote()">حفظ الملاحظة</button>
+
+                    <div class="o-separator"><i class="fa-solid fa-power-off text-danger"></i> الإيقاف</div>
+                    <div class="d-flex gap-2 align-items-center flex-wrap"><input class="o-input o-boxed flex-1" style="min-width:200px" x-model="edit.stop" placeholder="رسالة تظهر للورشة (اختياري)" x-show="s.Status !== 'suspended'"><button class="btn" :class="s.Status === 'suspended' ? 'btn-success' : 'btn-outline-danger'" :disabled="busy" @click="toggleStop()" x-text="s.Status === 'suspended' ? 'إعادة التشغيل' : 'إيقاف الورشة'" data-stop></button></div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <!-- ================================================================== A WORKSHOP OPENED FOR A CUSTOMER -->
+    <template x-if="add">
+        <div class="o-dialog-backdrop" @click.self="add = null">
+            <form class="o-dialog" @submit.prevent="saveAdd()" data-add-dialog>
+                <div class="o-dialog-header"><h4>ورشة جديدة</h4><button type="button" class="btn btn-link btn-icon" @click="add = null" title="إغلاق"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body">
+                    <div class="o-field-row"><label class="o-field-label">اسم الورشة</label><div class="o-field-value"><input class="o-input" x-model="add.name" data-new="name"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الموبايل</label><div class="o-field-value"><input type="tel" class="o-input ltr" x-model="add.phone" data-new="phone"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">اسم المستخدم</label><div class="o-field-value"><input class="o-input" x-model="add.username" autocomplete="off" data-new="username"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">كلمة المرور</label><div class="o-field-value"><input class="o-input ltr" x-model="add.password" autocomplete="off" data-new="password"></div></div>
+                    <div class="o-field-row"><label class="o-field-label">الاشتراك</label><div class="o-field-value"><select class="o-select" x-model="add.plan" @change="pickAdd()" data-new="plan"><option value="">تجربة مجانية</option><template x-for="p in (settings.Plans || [])" :key="p.id"><option :value="p.id" x-text="p.name"></option></template></select></div></div>
+                    <div class="o-field-row" x-show="!add.plan"><label class="o-field-label">أيام التجربة</label><div class="o-field-value"><input type="number" min="1" class="o-input" style="max-width:120px" x-model="add.days"></div></div>
+                    <template x-if="add.plan"><div>
+                        <div class="o-field-row"><label class="o-field-label">شهور</label><div class="o-field-value"><input type="number" min="1" class="o-input" style="max-width:120px" x-model="add.months"></div></div>
+                        <div class="o-field-row"><label class="o-field-label">المبلغ المدفوع</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model="add.amount" data-new="amount"></div></div>
+                        <div class="o-field-row"><label class="o-field-label">طريقة الدفع</label><div class="o-field-value"><input class="o-input" x-model="add.method" list="p-methods2"></div></div>
+                        <datalist id="p-methods2"><option>إنستاباي</option><option>محفظة موبايل</option><option>تحويل بنكي</option><option>كاش</option></datalist>
+                    </div></template>
+                </div>
+                <div class="o-dialog-footer"><button class="btn btn-primary" :disabled="busy" data-new-save><i class="fa-solid" :class="busy ? 'fa-spinner fa-spin' : 'fa-check'"></i> فتح الحساب</button><button type="button" class="btn btn-secondary" @click="add = null">إلغاء</button></div>
+            </form>
+        </div>
+    </template>
+
+    <!-- sign-in details to send -->
+    <template x-if="ready">
+        <div class="o-dialog-backdrop">
+            <div class="o-dialog sm" data-ready>
+                <div class="o-dialog-header"><h4>بيانات الدخول جاهزة</h4></div>
+                <div class="o-dialog-body"><pre class="o-wa-preview" x-text="readyText(ready)"></pre><p class="small text-muted">ابعتها دلوقتي: كلمة المرور مش هتظهر تاني.</p></div>
+                <div class="o-dialog-footer"><button class="btn btn-success" @click="wa(ready.phone, readyText(ready))"><i class="fa-brands fa-whatsapp"></i> واتساب</button><button class="btn btn-secondary" @click="copy(readyText(ready))"><i class="fa-regular fa-copy"></i> نسخ</button><button class="btn btn-light" @click="ready = null" data-ready-ok>تمام</button></div>
+            </div>
+        </div>
+    </template>
+
+    <template x-if="ask">
+        <div class="o-dialog-backdrop" @click.self="ask = null">
+            <div class="o-dialog sm" data-ask>
+                <div class="o-dialog-header"><h4>تأكيد</h4></div>
+                <div class="o-dialog-body"><p x-text="ask.message"></p></div>
+                <div class="o-dialog-footer"><button class="btn" :class="ask.danger ? 'btn-danger' : 'btn-primary'" @click="yes()" data-yes>تأكيد</button><button class="btn btn-secondary" @click="ask = null">إلغاء</button></div>
+            </div>
+        </div>
+    </template>
+
+    <div class="o-notification-manager">
+        <template x-for="t in toasts" :key="t.id"><div class="o-notification" :class="t.type === 'error' ? 'danger' : ''"><i class="fa-solid" :class="t.type === 'error' ? 'fa-circle-exclamation text-danger' : 'fa-circle-check text-success'"></i><span class="flex-1" x-text="t.message"></span></div></template>
+    </div>
+</body>
+
+</html>
