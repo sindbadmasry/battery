@@ -116,7 +116,7 @@
         async recheck() { if (!(await this.lacking())) location.reload(); },
         async copyRules() {
             const text = await fetch('firestore.rules', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).catch(() => '');
-            if (/rules_version/.test(text)) this.copy(text); else this.toast('تعذر فتح الملف: انسخه من firestore.rules في المستودع', 'error');
+            if (/rules_version/.test(text)) this.copy(text); else this.toast('افتح ملف firestore.rules من مجلد البرنامج وانسخ كل اللي فيه', 'error');
         },
         async run(fn) {
             if (this.busy) return false;
@@ -306,7 +306,9 @@
             if (ok) this.add = null;
         },
         get base() { return location.origin + location.pathname.replace(/[^/]*$/, ''); },
-        readyText(r) { return ['بيانات دخول «' + r.name + '»', 'الرابط: ' + this.base + '?shop=' + r.code, 'كود الورشة: ' + r.code, 'اسم المستخدم: ' + r.username, 'كلمة المرور: ' + r.password, 'غيّر كلمة المرور بعد أول دخول.'].join('\n'); },
+        /** Opened from a site, not from a folder on this computer: its links can be sent. */
+        hasSite: /^http/.test(location.protocol),
+        readyText(r) { return ['بيانات دخول «' + r.name + '»', this.hasSite ? 'الرابط: ' + this.base + '?shop=' + r.code : '', 'كود الورشة: ' + r.code, 'اسم المستخدم: ' + r.username, 'كلمة المرور: ' + r.password, 'غيّر كلمة المرور بعد أول دخول.'].filter(Boolean).join('\n'); },
         wa(phone, text) { window.open('https://wa.me/' + (phone ? U.phoneForWa(phone) : '') + '?text=' + encodeURIComponent(text || ''), '_blank'); },
         copy(text) { const done = () => this.toast('تم النسخ'); if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => window.prompt('انسخ:', text)); else window.prompt('انسخ:', text); },
         remind(s) {

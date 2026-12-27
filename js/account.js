@@ -190,7 +190,7 @@
         openWelcome(o) { this.welcome = Object.assign({ fresh: false, username: this.user.username }, o); this.openDialog('welcome'); },
         get shopCode() { return this.user.shop || ''; },
         get shopLink() { return this.publicBase + '?shop=' + this.shopCode; },
-        loginText(username) { return [this.shopName, 'الرابط: ' + this.shopLink, 'كود الورشة: ' + this.shopCode, username ? 'اسم المستخدم: ' + username : ''].filter(Boolean).join('\n'); },
+        loginText(username) { return [this.shopName, this.hasSite ? 'الرابط: ' + this.shopLink : '', 'كود الورشة: ' + this.shopCode, username ? 'اسم المستخدم: ' + username : ''].filter(Boolean).join('\n'); },
         shareLogin(username) { window.open('https://wa.me/?text=' + encodeURIComponent(this.loginText(username)), '_blank'); },
 
         // ---------- Subscription ----------

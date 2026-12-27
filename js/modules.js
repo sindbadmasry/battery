@@ -424,7 +424,7 @@
         // Workshop tracking (public link + QR) and warranty of the work
         // =================================================================
         /** Public pages read the cloud database: without it there is nothing for the customer to open. */
-        get canTrack() { return this.feat('tracking') && !this.localMode; },
+        get canTrack() { return this.feat('tracking') && !this.localMode && this.hasSite; },
         trackUrl(token) { return token ? this.publicBase + 'track.html?s=' + this.user.shop + '&t=' + token : ''; },
         async ensureTracking(m) {
             if (m.Track_Token) return m.Track_Token;

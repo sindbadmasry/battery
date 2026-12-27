@@ -179,8 +179,9 @@
                         </form>
                         <div class="o-card o-card-body mt-3">
                             <h3 class="mb-1">رابط التسجيل للعملاء</h3>
-                            <p class="small text-muted ltr" style="overflow-wrap:anywhere" x-text="base + '?signup'"></p>
-                            <div class="d-flex gap-1 mt-1"><button class="btn btn-light btn-sm" @click="copy(base + '?signup')"><i class="fa-regular fa-copy"></i> نسخ</button><button class="btn btn-success btn-sm" @click="wa('', 'برنامج إدارة ورش الإطارات والبطاريات: سجّل ورشتك وجرّبه ' + settings.Trial_Days + ' يوم مجاناً\n' + base + '?signup')"><i class="fa-brands fa-whatsapp"></i> إرسال</button></div>
+                            <p class="small text-muted" x-show="!hasSite" data-no-site>البرنامج مفتوح من ملفات على الجهاز ده، فمفيش رابط ينفع تبعته. بعد ما تنشره على موقع هيظهر الرابط هنا.</p>
+                            <p class="small text-muted ltr" style="overflow-wrap:anywhere" x-show="hasSite" x-text="base + '?signup'"></p>
+                            <div class="d-flex gap-1 mt-1" x-show="hasSite"><button class="btn btn-light btn-sm" @click="copy(base + '?signup')"><i class="fa-regular fa-copy"></i> نسخ</button><button class="btn btn-success btn-sm" @click="wa('', 'برنامج إدارة ورش الإطارات والبطاريات: سجّل ورشتك وجرّبه ' + settings.Trial_Days + ' يوم مجاناً\n' + base + '?signup')"><i class="fa-brands fa-whatsapp"></i> إرسال</button></div>
                         </div>
                         <form class="o-card o-card-body mt-3" @submit.prevent="changePassword()">
                             <h3 class="mb-1">حسابك</h3><p class="small text-muted ltr" x-text="me.email"></p>

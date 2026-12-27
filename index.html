@@ -1782,10 +1782,11 @@
                                                                             <div class="d-flex gap-2 flex-wrap align-items-center">
                                                                                 <button class="btn btn-primary btn-sm" :disabled="loading" @click="publishCatalog()"><i class="fa-solid fa-cloud-arrow-up"></i> نشر / تحديث الكتالوج (<span x-text="catalogItems.length"></span> صنف)</button>
                                                                                 <a class="btn btn-light btn-sm" :href="catalogUrl" target="_blank" rel="noopener"><i class="fa-solid fa-up-right-from-square"></i> فتح</a>
-                                                                                <button class="btn btn-light btn-sm" @click="copyText(catalogUrl, 'تم نسخ رابط الكتالوج')"><i class="fa-solid fa-copy"></i> نسخ الرابط</button>
+                                                                                <button class="btn btn-light btn-sm" x-show="hasSite" @click="copyText(catalogUrl, 'تم نسخ رابط الكتالوج')"><i class="fa-solid fa-copy"></i> نسخ الرابط</button>
                                                                             </div>
                                                                             <div class="o-alert info small mt-2" x-show="localMode">وضع المعاينة: الصفحة بتفتح على الجهاز ده بس. بعد ربط قاعدة البيانات السحابية ابعت الرابط لعملائك.</div>
-                                                                            <div class="o-qr-box" x-show="!localMode" x-html="qrSvg(catalogUrl, 3)"></div>
+                                                                            <div class="o-alert info small mt-2" x-show="!localMode && !hasSite">البرنامج مفتوح من ملفات على الجهاز ده، فالرابط مش هيفتح عند عملائك. انشره على موقع، أو اكتب «رابط الموقع العام» في خاصية تتبع الصيانة والشحن.</div>
+                                                                            <div class="o-qr-box" x-show="!localMode && hasSite" x-html="qrSvg(catalogUrl, 3)"></div>
                                                                             <p class="small text-muted mb-1" x-text="(fo('catalog', 'auto') ? 'يتحدث تلقائياً خلال دقيقة من أي تغيير في المنتجات أو الأسعار أو المخزون (من جهاز مفتوح عليه حساب مدير).' : 'التحديث التلقائي متوقف: اضغط «نشر» بعد التعديل.') + (catalogAt ? ' آخر نشر: ' + U.datetime(catalogAt) : '')"></p>
                                                                             <div class="o-separator">الأقسام الظاهرة في الكتالوج</div>
                                                                             <div class="d-flex flex-wrap gap-1" data-catalog-cats>
@@ -4606,7 +4607,7 @@
                     <p class="mb-1" x-text="welcome.fresh ? 'ده كود ورشتك. كل واحد بيدخل بالكود + اسم المستخدم + كلمة المرور، فاحتفظ بيه.' : 'ابعت البيانات دي للموظف، وقوله كلمة المرور بنفسك.'"></p>
                     <div class="o-shop-code ltr" x-text="shopCode" data-code></div>
                     <p x-show="welcome.username" class="mb-1">اسم المستخدم: <b x-text="welcome.username"></b></p>
-                    <template x-if="!localMode"><div>
+                    <template x-if="!localMode && hasSite"><div>
                         <div class="o-qr-box" x-html="qrSvg(shopLink, 3)"></div>
                         <p class="small text-muted ltr mt-1 mb-0" style="overflow-wrap:anywhere" x-text="shopLink"></p>
                     </div></template>

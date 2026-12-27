@@ -607,6 +607,8 @@
             const b = String(this.fo('tracking', 'base_url') || '').trim() || (location.origin + location.pathname.replace(/[^/]*$/, ''));
             return b.replace(/\/*$/, '/');
         },
+        /** Others can open this address. False when the program is opened from a folder on the computer: its links work here only. */
+        get hasSite() { return /^https?:/.test(this.publicBase); },
         get catalogUrl() { return this.publicBase + 'catalog.html?s=' + this.user.shop; },
         /** Categories and products the administrator keeps out of the public catalog. */
         get catalogHidden() {
