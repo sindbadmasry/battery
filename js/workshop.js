@@ -152,7 +152,8 @@
         jobsOf(kind) { return (this.data.Maintenance || []).filter(m => Act.jobKind(m) === kind); },
         maintLog(r) { const k = String(this.maintKey(r)); return (this.data.MaintLog || []).filter(l => String(l.Maint_Key) === k).sort((a, b) => new Date(b.Time) - new Date(a.Time)); },
         maintServices(r) { return U.parseJSON(r && r.Services_JSON, []) || []; },
-        maintParts(r) { return U.parseJSON(r && r.Parts_JSON, []) || []; },
+        maintParts(r) { const P = U.parseJSON(r && r.Parts_JSON, []) || []; P.forEach(x => { if (!x.external && !U.num(x.cost)) x.cost = this.lineCost(x); }); return P; },
+        partsCost(r) { return r2(U.sum(this.maintParts(r), x => U.num(x.cost) * U.num(x.qty))); },
         maintPays(r) { return U.parseJSON(r && r.Payments_JSON, []) || []; },
         maintHeld(r) { return r2(U.sum(this.maintPays(r), p => p.amount)); },
         maintPayKind(p) { return p.kind === 'refund' ? 'رد عربون' : p.kind === 'deposit' ? 'عربون' : p.kind === 'later' ? 'تحصيل متبقي' : 'عند التسليم'; },
@@ -168,7 +169,7 @@
             return this.maintServices(r).map((x, i) => ({ k: 's' + i, i, type: 'service', name: x.name, qty: U.num(x.qty), price: U.num(x.price), total: r2(U.num(x.price) * U.num(x.qty)), cost: 0 }))
                 .concat(this.maintParts(r).map(p => ({ k: p.key, part: p, type: p.external ? 'external' : 'part', name: p.name, qty: U.num(p.qty), price: U.num(p.price), total: r2(U.num(p.price) * U.num(p.qty)), cost: r2(U.num(p.cost) * U.num(p.qty)) })));
         },
-        jobProfit(r) { return r2((r.Collected ? U.num(r.Paid_Amount) - U.num(r.VAT) : this.maintPrice(r)) - U.num(r.Parts_Cost)); },
+        jobProfit(r) { return r2((r.Collected ? U.num(r.Paid_Amount) - U.num(r.VAT) : this.maintPrice(r)) - this.partsCost(r)); },
 
         // ---------- new order
         /** Services offered at reception, the ones used most first. */

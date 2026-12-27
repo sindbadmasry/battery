@@ -279,7 +279,8 @@
             return all > 0 ? own - invDisc * own / all : own;
         },
         salePayments(s) { return U.parseJSON(s && s.Payments_JSON, []) || []; },
-        lineCost(it) { if (it.cost !== undefined && it.cost !== '') return U.num(it.cost); const inv = this.invByCode(it.code); return inv ? U.num(inv.Cost_Price) : 0; },
+        /** Cost of one piece when it was sold. Sold before its purchase was written (cost not known then): what it costs now. */
+        lineCost(it) { const c = U.num(it.cost); if (c) return c; const inv = this.invByCode(it.code); return inv && !Act.noStock(inv) ? U.num(inv.Cost_Price) : 0; },
         payBadge(t) { return { text: PAY_LABELS[t] || t || '—', cls: PAY_BADGES[t] || '' }; },
         get todaySalesInvoices() { const t = U.today(); return (this.data.Sales || []).filter(s => U.toDayKey(s.Date) === t).reverse(); },
         openSale(s) { this.openForm('sale', s, { _key: this.recKey('sale', s), tab: 'lines' }); },

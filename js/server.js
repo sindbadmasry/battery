@@ -519,6 +519,25 @@
             this.inc('Inventory', p.Code, 'Stock', qty, { Cost_Price: avgCost(p, qty, unitCost), Last_Cost: round2(unitCost) });
             this.branch(p.Code, store || this.ctx.store, qty);
         }
+        /** Goods that come back at the cost they left with (a cancelled invoice): the average follows, so the stock's value grows by exactly that cost. */
+        putBack(lines, store) {
+            const sum = {};
+            lines.forEach(l => { const q = num(l.qty), k = String(l.code), x = sum[k] = sum[k] || { qty: 0, value: 0 }; x.qty += q; x.value += q * num(l.cost); });
+            Object.keys(sum).forEach(k => {
+                const p = byKey('Inventory', 'Code', k), x = sum[k], unit = x.qty ? x.value / x.qty : 0;
+                if (unit > 0 && p && !Act.noStock(p)) { const cost = avgCost(p, x.qty, unit); if (Math.abs(cost - num(p.Cost_Price)) > 0.0001) this.set('Inventory', k, { Cost_Price: cost }); }
+                this.stock(k, x.qty, store);
+            });
+        }
+        /** Goods sent back at the price they came in at: the average becomes what it is without them. Returns the difference the average could not carry (they were sold in the meantime). */
+        sendBack(p, qty, value, store) {
+            const have = num(p.Stock), cost = num(p.Cost_Price), left = round2(have - qty), rest = left > 0 ? Math.round((have * cost - value) / left * 10000) / 10000 : 0;
+            const after = rest > 0 ? rest : cost;
+            if (Math.abs(after - cost) > 0.0001) this.set('Inventory', p.Code, { Cost_Price: after });
+            this.stock(p.Code, -qty, store);
+            const diff = round2(value - (have * cost - left * after));
+            return Math.abs(diff) > 0.05 ? diff : 0;
+        }
         branch(code, store, delta) {
             if (!store || store === MAIN_STORE || !round2(delta)) return;
             this.inc('BranchStock', code + '|' + store, 'Qty', delta, { Code: String(code), Store: store });
@@ -658,6 +677,20 @@
         const oldQty = Math.max(0, num(p.Stock)), oldCost = num(p.Cost_Price);
         if (oldQty + qty <= 0 || oldQty <= 0 || !oldCost) return round2(unitCost);
         return Math.round(((oldQty * oldCost + qty * unitCost) / (oldQty + qty)) * 10000) / 10000;
+    }
+
+    /** Goods sold, or used on an order, before anyone wrote what they cost take the first cost written for them ({ code: cost }). */
+    function costBefore(B, costs) {
+        const known = l => !num(l.cost) && costs[String(l.code)] > 0;
+        const fill = (t, field, more) => cache[t].forEach(r => {
+            if (r.Voided || B.n > 440 || lockedFail(r.Date)) return;
+            const L = list(r[field]); if (!L.some(known)) return;
+            L.forEach(l => { if (known(l)) l.cost = round2(costs[String(l.code)]); });
+            B.set(t, r._id, Object.assign({ [field]: JSON.stringify(L) }, more ? more(L) : {}));
+        });
+        if (!Object.keys(costs).length) return;
+        fill('Sales', 'Items_JSON');
+        fill('Maintenance', 'Parts_JSON', L => ({ Parts_Cost: round2(L.reduce((t, x) => t + num(x.cost) * num(x.qty), 0)) }));
     }
 
     // ---------------- old batteries (scrap): taken in exchange on a sale, or bought
@@ -1049,8 +1082,8 @@
             const store = s.Store || B.ctx.store;
             const old = s.Scrap_ID ? byKey('ScrapIn', 'ID', s.Scrap_ID) : null;
             if (old && !old.Cancelled) { const bad = dropScrap(B, old, 'إلغاء فاتورة ' + (s.Doc_No || s.Invoice_ID)); if (bad) return bad; }
+            B.putBack(list(s.Items_JSON), store);
             list(s.Items_JSON).forEach(it => {
-                B.stock(it.code, num(it.qty), store);
                 if (it.serial) B.set('Serials', String(it.serial).trim(), { Status: 'InStock', Invoice_ID: '', Customer: '', Sold_Date: '', Warranty_End: '', Notes: 'إلغاء فاتورة ' + s.Invoice_ID });
             });
             const paid = round2(s.Paid !== undefined && s.Paid !== '' ? s.Paid : s.Total);
@@ -1104,7 +1137,7 @@
                 total += num(it.price) * num(it.qty);
                 const line = saleLines.find(l => String(l.code) === String(it.code) && l.cost !== undefined);
                 const p = byKey('Inventory', 'Code', it.code);
-                const unit = p && Act.noStock(p) ? 0 : line ? num(line.cost) : (p ? num(p.Cost_Price) : 0);
+                const unit = p && Act.noStock(p) ? 0 : (p && num(p.Cost_Price)) || num(line && line.cost);     // back on the shelf at what the shelf costs today
                 it.cost = unit;
                 cost += unit * num(it.qty);
                 B.stock(it.code, num(it.qty), store);
@@ -1134,8 +1167,9 @@
         saveProduct(d, B) {
             const x = productRec(d, B.t, cache.Inventory);
             if (x.success === false) return x;
-            const { code, rec } = x;
+            const { code, rec } = x, was = byKey('Inventory', 'Code', code);
             B.set('Inventory', code, rec);
+            if (was && !num(was.Cost_Price) && rec.Cost_Price > 0) costBefore(B, { [code]: rec.Cost_Price });
             if (d.Warranty_Months !== undefined || d.Track_Serial !== undefined) {
                 B.set('ProductExtras', code, { Code: code, Warranty_Months: num(d.Warranty_Months), Track_Serial: !!d.Track_Serial });
             }
@@ -1412,7 +1446,7 @@
         // ---------------- prices and opening stock in one screen, imported records
         savePrices(d, B, c) {
             const deny = isAdminOnly(c); if (deny) return deny;
-            const rows = list(d.rows).slice(0, 400);
+            const rows = list(d.rows).slice(0, 400), first = {};
             let count = 0;
             rows.forEach(r => {
                 const p = byKey('Inventory', 'Code', r.Code);
@@ -1420,9 +1454,11 @@
                 const rec = {}, service = Act.noStock(p);
                 ['Cost_Price', 'Selling_Price', 'Wholesale_Price', 'Min_Stock'].forEach(k => { if (r[k] !== undefined && r[k] !== '' && !(service && k !== 'Selling_Price' && k !== 'Wholesale_Price')) rec[k] = Math.max(0, num(r[k])); });
                 if (!service && r.Stock !== undefined && r.Stock !== '') { const diff = round2(num(r.Stock) - num(r.Stock_Was === undefined ? p.Stock : r.Stock_Was)); if (diff) rec.Stock = FV.increment(diff); }
+                if (rec.Cost_Price > 0 && !num(p.Cost_Price)) first[String(p.Code)] = rec.Cost_Price;
                 if (Object.keys(rec).length) { B.set('Inventory', p.Code, rec); count++; }
             });
             if (!count) return fail('لا توجد تعديلات للحفظ');
+            costBefore(B, first);
             B.noAudit = true;
             B.audit('savePrices', { count });
             return { count };
@@ -1670,9 +1706,10 @@
         // ---------------- installments
         payInstallment(d, B) {
             const c = byKey('Installments', 'ID', d.id);
-            if (!c) return fail('العقد غير موجود');
-            const amount = round2(d.amount);
+            if (!c || c.Voided) return fail(c ? 'العقد ملغي' : 'العقد غير موجود');
+            const amount = round2(d.amount), rest = round2(num(c.Total) - num(c.Paid));
             if (amount <= 0) return fail('أدخل مبلغ الدفعة');
+            if (amount > rest + 0.009) return fail('المبلغ أكبر من المتبقي على العقد (' + rest + ')');
             const method = d.method === 'Wallet' ? 'Wallet' : 'Cash';
             if (method === 'Wallet' && !d.walletName) return fail('اختر المحفظة');
             const sched = list(c.Schedule);
@@ -1872,7 +1909,7 @@
                 Payment_Type: d.paymentType === 'Credit' ? 'Credit' : 'Cash', Items: JSON.stringify(items), Note: d.note || '',
                 Subtotal: rate ? subtotal : total, VAT: vat, VAT_Rate: rate, Funds_Updated: d.funds !== false
             }), false);
-            const qtyIn = {};
+            const qtyIn = {}, first = {};
             items.forEach(it => {
                 const n = fresh[it.code];
                 if (n) {                                                        // nothing in stock before it: its cost is what was paid
@@ -1885,6 +1922,7 @@
                 if (p && num(it.cost) > 0 && !Act.noStock(p)) {
                     const k = String(it.code), prevQty = num(p.Stock) + (qtyIn[k] || 0);
                     const newCost = avgCost(Object.assign({}, p, { Stock: prevQty, Cost_Price: qtyIn[k] ? p.__avg : p.Cost_Price }), num(it.qty), num(it.cost));
+                    if (!num(p.Cost_Price)) first[k] = newCost;
                     Object.defineProperty(p, '__avg', { value: newCost, writable: true, configurable: true });
                     qtyIn[k] = (qtyIn[k] || 0) + num(it.qty);
                     B.set('Inventory', it.code, { Cost_Price: newCost, Last_Cost: round2(it.cost) });
@@ -1893,6 +1931,7 @@
                 if (it.serials && it.serials.length) addSerialRows(B, it.code, it.serials);
             });
             Object.values(fresh).forEach(n => B.set('Inventory', n.Code, n, false));
+            costBefore(B, first);
             if (d.funds !== false) B.cash(-paid);
             if (debt) B.inc('Suppliers', s.ID, 'Balance', debt);
             const codes = items.map(i => String(i.code));
@@ -1924,12 +1963,14 @@
             total = round2(total + pVat);
             const method = d.refundMethod === 'Cash' ? 'Cash' : 'Debt';
             const id = newId('PR');
+            const store = pur.Store || B.ctx.store, out = {};
+            items.forEach(i => { const x = out[String(i.code)] = out[String(i.code)] || { qty: 0, value: 0 }; x.qty += num(i.qty); x.value += num(i.qty) * i.cost; });
+            const diff = round2(Object.keys(out).reduce((t, k) => { const p = byKey('Inventory', 'Code', k); return t + (p && !Act.noStock(p) ? B.sendBack(p, out[k].qty, out[k].value, store) : 0); }, 0));
             B.set('PurchaseReturns', id, B.stamp({
                 ID: id, Date: B.t, Purchase_ID: pur.ID, Supplier_ID: pur.Supplier_ID, Supplier_Name: pur.Supplier_Name || '',
-                Items_JSON: JSON.stringify(items.map(i => ({ code: String(i.code), name: i.name || '', qty: num(i.qty), cost: i.cost }))), Total: total, Refund_Method: method, Reason: d.reason || '', VAT: pVat, VAT_Rate: pRate
+                Items_JSON: JSON.stringify(items.map(i => ({ code: String(i.code), name: i.name || '', qty: num(i.qty), cost: i.cost }))), Total: total, Refund_Method: method, Reason: d.reason || '', VAT: pVat, VAT_Rate: pRate, Cost_Diff: diff
             }), false);
-            items.forEach(i => B.stock(i.code, -num(i.qty), pur.Store || B.ctx.store));
-            if (method === 'Cash') B.cash(total, pur.Store || B.ctx.store);
+            if (method === 'Cash') B.cash(total, store);
             else B.inc('Suppliers', pur.Supplier_ID, 'Balance', -total);
             return { id, total };
         },

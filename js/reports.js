@@ -539,7 +539,7 @@ window.ReportsMixin = (function () {
             opts: [{ key: 'kind', label: 'النوع', choices: JOB_KINDS, def: 'all' }],
             run(app, from, to, o) {
                 const rows = H.jobs(app, o.kind).filter(m => m.Collected && U.inRange(m.Collected_Date, from, to)).map(m => {
-                    const rev = U.num(m.Paid_Amount) - U.num(m.VAT), parts = U.num(m.Parts_Cost);
+                    const rev = U.num(m.Paid_Amount) - U.num(m.VAT), parts = app.partsCost(m);
                     return { id: app.maintRef(m), kind: app.isCharge(m) ? 'شحن' : 'صيانة', label: [m.Subject, m.Plate].filter(Boolean).join(' • '), customer: m.Client_Name || '', tech: m.Technician || '', delivered: m.Collected_Date, days: daysBetween(m.Date, m.Collected_Date), revenue: r2(rev), parts, profit: r2(rev - parts), open: app.maintBalance(m), m };
                 }).sort((a, b) => String(b.delivered).localeCompare(String(a.delivered)));
                 return { kpis: [{ label: 'أوامر مُسلّمة', value: rows.length, type: 'int' }, { label: 'الإيراد (قبل الضريبة)', value: U.sum(rows, r => r.revenue), type: 'money' }, { label: 'تكلفة القطع', value: U.sum(rows, r => r.parts), type: 'money' }, { label: 'صافي الربح', value: U.sum(rows, r => r.profit), type: 'money' }],
@@ -557,7 +557,7 @@ window.ReportsMixin = (function () {
                     if (!m.has(k)) m.set(k, { label: k, count: 0, delivered: 0, days: 0, revenue: 0, parts: 0 });
                     const x = m.get(k); x.count++;
                     if (r.Collected) { x.delivered++; x.days += daysBetween(r.Date, r.Collected_Date); x.revenue += U.num(r.Paid_Amount) - U.num(r.VAT); }
-                    x.parts += U.num(r.Parts_Cost);
+                    x.parts += app.partsCost(r);
                 });
                 const rows = Array.from(m.values()).map(x => Object.assign(x, { avgDays: x.delivered ? r2(x.days / x.delivered) : 0, profit: r2(x.revenue - x.parts) })).sort((a, b) => b.count - a.count);
                 return { kpis: [{ label: 'أوامر مستلمة', value: U.sum(rows, r => r.count), type: 'int' }, { label: 'مُسلّمة', value: U.sum(rows, r => r.delivered), type: 'int' }, { label: 'متوسط المدة', value: U.sum(rows, r => r.delivered) ? r2(U.sum(rows, r => r.days) / U.sum(rows, r => r.delivered)) + ' يوم' : '—', type: 'text' }],

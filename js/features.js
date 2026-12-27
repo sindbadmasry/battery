@@ -412,7 +412,7 @@
                 const rate = e.Commission_Pct !== '' && e.Commission_Pct !== undefined && e.Commission_Pct !== null ? U.num(e.Commission_Pct) : U.num(cfg.rates && cfg.rates[e.Username] !== undefined && cfg.rates[e.Username] !== '' ? cfg.rates[e.Username] : (e.Username ? cfg.rate : 0));
                 const salesComm = r2(Math.max(0, cfg.base === 'sales' ? st.sales : st.profit) * rate / 100);
                 const jobs = (this.data.Maintenance || []).filter(x => x.Collected && U.inRange(x.Collected_Date, from, to) && x.Technician && (x.Technician === e.Name || x.Technician === e.Username));
-                const labor = U.sum(jobs, x => U.num(x.Paid_Amount) - U.num(x.VAT) - U.num(x.Parts_Cost));
+                const labor = U.sum(jobs, x => U.num(x.Paid_Amount) - U.num(x.VAT) - this.partsCost(x));
                 const techComm = r2(Math.max(0, labor) * U.num(e.Tech_Pct) / 100);
                 const tx = (this.data.EmpTx || []).filter(t => t.Emp_ID === e.ID && t.Month === m);
                 const bonus = r2(U.sum(tx.filter(t => t.Type === 'bonus'), t => t.Amount));

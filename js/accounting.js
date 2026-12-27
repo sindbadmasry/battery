@@ -110,8 +110,8 @@ window.AccountingMixin = (function () {
                 mv('P' + p.ID, p.Date, 'المشتريات', p.Doc_No || p.ID, 'مشتريات من ' + this.supplierName(p), [dr('1200', T - vat), dr('1300', vat), cr(fund(p, 'Cash'), paid), cr('2010', T - paid)], { form: 'purchase', rec: p });
             });
             (D.PurchaseReturns || []).forEach(r => {
-                const T = U.num(r.Total), vat = U.num(r.VAT);
-                mv('PR' + r.ID, r.Date, 'المشتريات', r.Doc_No || r.ID, 'مرتجع مشتريات — ' + (r.Supplier_Name || ''), [dr(r.Refund_Method === 'Cash' ? '1010' : '2010', T), cr('1200', T - vat), cr('1300', vat)]);
+                const T = U.num(r.Total), vat = U.num(r.VAT), diff = U.num(r.Cost_Diff);
+                mv('PR' + r.ID, r.Date, 'المشتريات', r.Doc_No || r.ID, 'مرتجع مشتريات — ' + (r.Supplier_Name || ''), [dr(r.Refund_Method === 'Cash' ? '1010' : '2010', T), cr('1200', T - vat - diff), cr('5010', diff), cr('1300', vat)]);
             });
             (D.SupplierPayments || []).forEach(p => mv('SP' + p.ID, p.Date, 'المشتريات', p.ID, 'سداد للمورد ' + (p.Supplier_Name || ''), [dr('2010', U.num(p.Amount)), cr(fund(p, p.Method, p.Wallet_Name), U.num(p.Amount))]));
             // expenses

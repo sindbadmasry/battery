@@ -420,7 +420,7 @@
         },
         openShiftDialog() {
             const s = this.currentShift;
-            this.shiftForm = { openingCash: this.shopCash, counted: '', note: '', adjustCash: true };
+            this.shiftForm = { openingCash: Math.max(0, this.shopCash), counted: '', note: '', adjustCash: true };
             this.openDialog(s ? 'shiftClose' : 'shiftOpen');
         },
         async submitOpenShift() {
