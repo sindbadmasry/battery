@@ -87,7 +87,8 @@
     }
 
     // ------------------------------------------------------------------ store
-    const mem = new Map();                                  // collection → Map(id → data)
+    const mem = new Map();                                  // collection path (Shops, Shops/123456/Records...) → Map(id → data)
+    const splitKey = key => { const cut = key.lastIndexOf('/'); return [key.slice(0, cut), key.slice(cut + 1)]; };
     const colOf = c => { let m = mem.get(c); if (!m) mem.set(c, m = new Map()); return m; };
     let loaded = null;
     function load() {
@@ -143,8 +144,8 @@
                         try {
                             out = apply(current);
                             out.forEach((v, key) => {
-                                const cut = key.indexOf('/');
-                                if (v === undefined) st.delete(key); else st.put({ k: key, c: key.slice(0, cut), id: key.slice(cut + 1), d: v });
+                                const [c, id] = splitKey(key);
+                                if (v === undefined) st.delete(key); else st.put({ k: key, c, id, d: v });
                             });
                         } catch (e) { failure = e; tx.abort(); }
                     };
@@ -153,7 +154,7 @@
         }
         const changes = [];
         result.forEach((v, key) => {
-            const cut = key.indexOf('/'), c = key.slice(0, cut), id = key.slice(cut + 1);
+            const [c, id] = splitKey(key);
             if (v === undefined) colOf(c).delete(id); else colOf(c).set(id, v);
             changes.push([c, id, v === undefined ? null : v]);
         });
@@ -164,10 +165,11 @@
     // ------------------------------------------------------------------ Firestore interface
     const META = { hasPendingWrites: false, fromCache: false };
     const autoId = () => Array.from(crypto.getRandomValues(new Uint8Array(20)), b => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[b % 62]).join('');
-    const docSnap = (id, d) => ({ id, exists: d !== undefined, metadata: META, data: () => (d === undefined ? undefined : copy(d)) });
+    const docSnap = (id, d) => ({ id, exists: d !== undefined, metadata: META, data: () => (d === undefined ? undefined : copy(d)), get: f => (d === undefined ? undefined : copy(d[f])) });
 
     class DocRef {
         constructor(col, id) { this.col = col; this.id = id; this.path = col + '/' + id; }
+        collection(name) { return new Collection(this.path + '/' + name); }
         async get() { await load(); return docSnap(this.id, colOf(this.col).get(this.id)); }
         set(d, o) { return write([{ t: 'set', c: this.col, id: this.id, d, merge: !!(o && o.merge) }]); }
         update(d) { return write([{ t: 'update', c: this.col, id: this.id, d }]); }
@@ -186,16 +188,25 @@
         where(f, op, v) { return this._with({ where: this.q.where.concat([[f, op, v]]) }); }
         orderBy(f, dir) { return this._with({ order: [f, dir === 'desc' ? -1 : 1] }); }
         limit(n) { return this._with({ limit: n }); }
-        _rows() {
+        _fits(d) {
             const test = (x, op, v) => (op === '==' ? x === v : op === '>=' ? x >= v : op === '<=' ? x <= v : op === '>' ? x > v : op === '<' ? x < v : op === '!=' ? x !== v : op === 'in' ? v.includes(x) : false);
-            let rows = Array.from(colOf(this.col).entries()).filter(([, d]) => this.q.where.every(([f, op, v]) => test(d[f], op, v)));
+            return this.q.where.every(([f, op, v]) => test(d[f], op, v));
+        }
+        _rows() {
+            let rows = Array.from(colOf(this.col).entries()).filter(([, d]) => this._fits(d));
             rows.sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
             if (this.q.order) { const [f, s] = this.q.order; rows = rows.filter(([, d]) => d[f] !== undefined).sort((a, b) => (a[1][f] < b[1][f] ? -s : a[1][f] > b[1][f] ? s : 0)); }
             return this.q.limit ? rows.slice(0, this.q.limit) : rows;
         }
+        /** changed: ids written just now (none: everything is new to the listener). */
         _snap(changed) {
-            const docs = this._rows().map(([id, d]) => docSnap(id, d));
-            return { docs, size: docs.length, empty: !docs.length, metadata: META, docChanges: () => changed || docs, forEach: fn => docs.forEach(fn) };
+            let docs = null;
+            const all = () => docs || (docs = this._rows().map(([id, d]) => docSnap(id, d)));
+            const change = id => { const d = colOf(this.col).get(id), here = d !== undefined && this._fits(d); return { type: here ? 'modified' : 'removed', doc: docSnap(id, here ? d : undefined) }; };
+            return {
+                get docs() { return all(); }, get size() { return all().length; }, get empty() { return !all().length; }, metadata: META,
+                docChanges: () => (changed ? changed.map(change) : all().map(doc => ({ type: 'added', doc }))), forEach: fn => all().forEach(fn)
+            };
         }
         async get() { await load(); return this._snap(); }
         onSnapshot(a, b, c) {
@@ -219,7 +230,7 @@
         return p;
     }
     const firestoreApi = {
-        settings() { }, useEmulator() { }, enablePersistence: () => Promise.resolve(),
+        settings() { }, useEmulator() { }, enablePersistence: () => Promise.resolve(), waitForPendingWrites: () => Promise.resolve(),
         collection: c => new Collection(c),
         batch() {
             const ops = [];
@@ -306,6 +317,10 @@
         if (!d) { memAuth.set(rec.email, rec); return; }
         await reqP(d.transaction('auth', 'readwrite').objectStore('auth').put(rec));
     }
+    async function authDrop(email) {
+        const d = await openIdb();
+        if (d) await reqP(d.transaction('auth', 'readwrite').objectStore('auth').delete(email)); else memAuth.delete(email);
+    }
     async function authByUid(uid) {
         const d = await openIdb();
         const all = d ? await reqP(d.transaction('auth').objectStore('auth').getAll()) : Array.from(memAuth.values());
@@ -321,10 +336,11 @@
     }
 
     class LocalAuth {
-        constructor(persist) {
-            this.persist = persist; this.currentUser = null; this.subs = new Set();
+        /** key: where the signed-in user is remembered ('' = forgotten with the page). */
+        constructor(key) {
+            this.key = key; this.currentUser = null; this.subs = new Set();
             this.ready = (async () => {
-                const uid = persist && localStorage.getItem(UID_KEY);
+                const uid = key && localStorage.getItem(key);
                 const rec = uid ? await authByUid(uid) : null;
                 if (rec && !this.currentUser) this.currentUser = this._user(rec);
             })();
@@ -338,7 +354,8 @@
                     const cur = await authGet(rec.email), algo = algoNow(), salt = autoId();
                     await authPut(Object.assign({}, cur, { algo, salt, hash: await hash(String(pw), salt, algo) }));
                 },
-                async reauthenticateWithCredential(c) { await self._check(c.email, c.password); }
+                async reauthenticateWithCredential(c) { await self._check(c.email, c.password); },
+                async delete() { await authDrop(rec.email); self._set(null); }
             };
         }
         async _check(email, password) {
@@ -350,7 +367,7 @@
         }
         _set(user) {
             this.currentUser = user;
-            if (this.persist) { if (user) localStorage.setItem(UID_KEY, user.uid); else localStorage.removeItem(UID_KEY); }
+            if (this.key) { if (user) localStorage.setItem(this.key, user.uid); else localStorage.removeItem(this.key); }
             this.subs.forEach(f => f(user));
         }
         useEmulator() { }
@@ -376,13 +393,14 @@
             return { user: this.currentUser };
         }
         async signOut() { this._set(null); }
+        async sendPasswordResetEmail() { throw err('unavailable', 'إرسال البريد يحتاج قاعدة البيانات السحابية'); }
     }
 
     // ------------------------------------------------------------------ window.firebase replacement
     function install() {
         const apps = [];
         const makeApp = name => {
-            const a = { name, _auth: null, auth() { return (this._auth = this._auth || new LocalAuth(name === '[DEFAULT]')); }, firestore: () => firestoreApi };
+            const a = { name, _auth: null, auth() { return (this._auth = this._auth || new LocalAuth(name === '[DEFAULT]' ? UID_KEY : name === 'platform' ? UID_KEY + '_platform' : '')); }, firestore: () => firestoreApi };
             apps.push(a);
             return a;
         };
@@ -403,19 +421,20 @@
         get volatile() { return volatile; },
         /** Connect this device to a Firebase project (null: back to local mode). The page must be reloaded. */
         setConfig(c) { if (c) localStorage.setItem(CFG_KEY, JSON.stringify(c)); else localStorage.removeItem(CFG_KEY); },
-        /** Records kept on this device by local mode, in the format of a backup file. */
-        async exportData() {
+        /** Workshops recorded on this device by local mode: [{ code, name, count }]. */
+        async shops() {
             await load();
-            const tables = {}; let count = 0;
-            mem.forEach((docs, c) => {
-                if (['meta', 'Track', 'Catalog'].includes(c)) return;
-                tables[c] = Array.from(docs.entries()).map(([id, d]) => Object.assign({ _id: id }, copy(d)));
-                count += docs.size;
-            });
-            return { app: 'workshop-erp', format: 1, exported: new Date().toISOString(), projectId: 'local', count, tables };
+            return Array.from(colOf('Shops').entries()).map(([code, d]) => ({ code, name: String(d.Name || ''), count: colOf('Shops/' + code + '/Records').size }));
         },
-        /** Is there a workshop on this device (local mode was used here before)? */
-        async hasData() { await load(); return colOf('meta').has('setup'); }
+        /** Records of one of them, in the format of a backup file. */
+        async exportData(code) {
+            await load();
+            const tables = {}, base = 'Shops/' + code + '/'; let count = 0;
+            const add = (t, id, d) => { const r = Object.assign({ _id: id }, copy(d)); delete r.U_; (tables[t] = tables[t] || []).push(r); count++; };
+            ['Records', 'Private'].forEach(c => colOf(base + c).forEach((d, id) => { const cut = id.indexOf('~'); add(id.slice(0, cut), id.slice(cut + 1), d); }));
+            colOf(base + 'Attachments').forEach((d, id) => add('Attachments', id, d));
+            return { app: 'workshop-erp', format: 1, exported: new Date().toISOString(), projectId: 'local', shop: code, count, tables };
+        }
     };
     window.LOCAL_MODE = !cloud;
     if (!cloud) install();

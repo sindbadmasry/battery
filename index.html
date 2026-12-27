@@ -24,6 +24,7 @@
     <script src="js/firebase-config.js?v=1.0.0"></script>
     <script src="js/local-db.js?v=1.0.0"></script>
     <script src="js/util.js?v=1.0.0"></script>
+    <script src="js/plans.js?v=1.0.0"></script>
     <script src="js/activity.js?v=1.0.0"></script>
     <script src="js/wallet-calc.js?v=1.0.0"></script>
     <script src="js/coa.js?v=1.0.0"></script>
@@ -32,6 +33,7 @@
     <script src="js/look.js?v=1.0.0"></script>
     <script src="js/server.js?v=1.0.0"></script>
     <script src="js/core.js?v=1.0.0"></script>
+    <script src="js/account.js?v=1.0.0"></script>
     <script src="js/engine.js?v=1.0.0"></script>
     <script src="js/domain.js?v=1.0.0"></script>
     <script src="js/ext.js?v=1.0.0"></script>
@@ -48,54 +50,85 @@
 
 <body x-data="erpApp()">
 
-    <!-- ================================================================== LOGIN / FIRST-RUN SETUP -->
+    <!-- ================================================================== BEFORE SIGNING IN: the workshop's code, a new workshop, connecting a database -->
     <template x-if="!isLoggedIn">
         <div class="o-login">
-            <form class="o-login-card" @submit.prevent="login()" x-show="!needsSetup && !cloud.open">
+            <form class="o-login-card" @submit.prevent="login()" x-show="gate === 'login'" data-gate="login">
                 <img class="o-login-logo" src="icon.svg" alt="" width="76" height="76">
                 <h2 class="text-center fs-4">الورشة</h2>
                 <p class="text-center text-muted mb-3">إطارات • بطاريات • صيانة • شحن</p>
+                <div class="o-alert warning mb-2" x-show="gateNote" x-text="gateNote" x-cloak data-gate-note></div>
+                <div class="o-alert info mb-2" x-show="gateUnsent" x-cloak><i class="fa-solid fa-cloud-arrow-up"></i> <span x-text="gateUnsent ? 'على الجهاز ده عمليات لسه ما اترفعتش باسم «' + gateUnsent.username + '». ادخل بنفس الحساب عشان تترفع.' : ''"></span></div>
+                <template x-if="knownShop">
+                    <div class="o-gate-shop"><i class="fa-solid fa-store"></i><span class="flex-1"><b x-text="knownShop.name || 'ورشتك'"></b><small x-text="'كود الورشة ' + knownShop.code"></small></span><button type="button" class="btn btn-link btn-sm" @click="knownShop = null; loginForm = { shop: '', username: '', password: '' }">ورشة أخرى</button></div>
+                </template>
+                <template x-if="!knownShop">
+                    <div>
+                        <label for="lg-shop">كود الورشة</label>
+                        <input id="lg-shop" class="o-input o-boxed ltr o-code-input" x-model="loginForm.shop" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="6 أرقام">
+                    </div>
+                </template>
                 <label for="lg-user">اسم المستخدم</label>
-                <input id="lg-user" class="o-input o-boxed" x-model="loginForm.username" autocomplete="username" autofocus>
+                <input id="lg-user" class="o-input o-boxed" x-model="loginForm.username" autocomplete="username">
                 <label for="lg-pass">كلمة المرور</label>
                 <input id="lg-pass" type="password" class="o-input o-boxed" x-model="loginForm.password" autocomplete="current-password">
                 <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading || !authReady">
                     <i class="fa-solid" :class="loading || !authReady ? 'fa-spinner fa-spin' : 'fa-right-to-bracket'"></i> دخول
                 </button>
-                <p class="text-center text-muted small mt-3 mb-0" x-text="'الإصدار ' + version + (localMode ? ' • البيانات على هذا الجهاز' : '')"></p>
-                <p class="text-center small m-0" x-show="localMode && !cloudFixed" x-cloak><button type="button" class="btn btn-link btn-sm" @click="cloud.open = true">ربط الجهاز بقاعدة بيانات سحابية</button></p>
+                <button type="button" class="btn btn-secondary btn-block mt-2" @click="openGate('signup')" data-go-signup><i class="fa-solid fa-store"></i> افتح حساب لورشة جديدة</button>
+                <p class="text-center small mt-3 mb-0" x-show="!isOnline" x-cloak>لا يوجد اتصال بالإنترنت: أول دخول على الجهاز يحتاج اتصالاً، وبعده البرنامج يعمل بدون إنترنت.</p>
+                <p class="text-center small mt-3 mb-0" x-show="plat.Support_Phone" x-cloak><a :href="waLink(plat.Support_Phone, 'السلام عليكم، محتاج مساعدة في برنامج الورشة')" target="_blank" rel="noopener"><i class="fa-brands fa-whatsapp"></i> الدعم: <span class="ltr" x-text="plat.Support_Phone"></span></a></p>
+                <p class="text-center text-muted small mt-2 mb-0" x-text="'الإصدار ' + version + (localMode ? ' • معاينة: البيانات على هذا الجهاز' : '')"></p>
+                <p class="text-center small m-0" x-show="localMode && !cloudFixed" x-cloak><button type="button" class="btn btn-link btn-sm" @click="gate = 'cloud'">ربط قاعدة البيانات السحابية</button></p>
                 <p class="text-center small m-0" x-show="!localMode && !cloudFixed" x-cloak><button type="button" class="btn btn-link btn-sm" @click="disconnectCloud()">الرجوع لبيانات هذا الجهاز</button></p>
             </form>
-            <form class="o-login-card" @submit.prevent="submitSetup()" x-show="needsSetup && !cloud.open" x-cloak data-setup>
+            <form class="o-login-card" @submit.prevent="submitSignup()" x-show="gate === 'signup'" x-cloak data-gate="signup">
                 <img class="o-login-logo" src="icon.svg" alt="" width="76" height="76">
-                <h2 class="text-center fs-4">أهلاً بك — نبدأ بإعداد الورشة</h2>
-                <p class="text-center text-muted mb-3 small">أنشئ حساب المدير الأول، وبعدها تضيف الموظفين من الإعدادات.</p>
-                <label for="st-shop">اسم الورشة</label>
-                <input id="st-shop" class="o-input o-boxed" x-model="setupForm.shop" placeholder="مثال: ورشة النور للإطارات والبطاريات">
-                <label for="st-user">اسم مستخدم المدير</label>
-                <input id="st-user" class="o-input o-boxed" x-model.trim="setupForm.username" autocomplete="username">
-                <label for="st-pass">كلمة المرور (6 أحرف على الأقل)</label>
-                <input id="st-pass" type="password" class="o-input o-boxed" x-model="setupForm.password" autocomplete="new-password">
-                <label for="st-pass2">تأكيد كلمة المرور</label>
-                <input id="st-pass2" type="password" class="o-input o-boxed" x-model="setupForm.password2" autocomplete="new-password">
-                <label for="st-cash">رصيد الدرج الحالي (اختياري)</label>
-                <input id="st-cash" type="number" min="0" class="o-input o-boxed" x-model="setupForm.cash">
-                <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading">
-                    <i class="fa-solid" :class="loading ? 'fa-spinner fa-spin' : 'fa-check'"></i> إنشاء حساب المدير والبدء
-                </button>
-                <p class="text-center text-muted small mt-3 mb-0" x-show="localMode">البيانات ستُحفظ على هذا الجهاز فقط.</p>
-                <p class="text-center small m-0" x-show="localMode && !cloudFixed"><button type="button" class="btn btn-link btn-sm" @click="cloud.open = true">عندي قاعدة بيانات سحابية بالفعل</button></p>
-                <p class="text-center small m-0" x-show="!localMode && !cloudFixed" x-cloak><button type="button" class="btn btn-link btn-sm" @click="disconnectCloud()">الرجوع لبيانات هذا الجهاز</button></p>
+                <h2 class="text-center fs-4">حساب لورشة جديدة</h2>
+                <p class="text-center text-muted mb-3 small" x-text="localMode ? 'معاينة على هذا الجهاز: جرّب كل شاشات البرنامج قبل ربط قاعدة البيانات.' : 'تجربة مجانية ' + plat.Trial_Days + ' يوم بكل الخصائص، وبعدها تختار الباقة.'"></p>
+                <div class="o-alert warning" x-show="plat.Signup === false" x-cloak>التسجيل من هنا مقفول حالياً: كلّم الدعم يفتح لك حساب.</div>
+                <div x-show="plat.Signup !== false">
+                    <label for="st-shop">اسم الورشة</label>
+                    <input id="st-shop" class="o-input o-boxed" x-model="signForm.shop" placeholder="مثال: ورشة النور للإطارات والبطاريات" autocomplete="organization">
+                    <label for="st-phone">رقم الموبايل</label>
+                    <input id="st-phone" type="tel" class="o-input o-boxed ltr" x-model="signForm.phone" autocomplete="tel">
+                    <label for="st-user">اسم المستخدم (المدير)</label>
+                    <input id="st-user" class="o-input o-boxed" x-model.trim="signForm.username" autocomplete="username">
+                    <label for="st-pass">كلمة المرور (6 أحرف على الأقل)</label>
+                    <input id="st-pass" type="password" class="o-input o-boxed" x-model="signForm.password" autocomplete="new-password">
+                    <label for="st-pass2">تأكيد كلمة المرور</label>
+                    <input id="st-pass2" type="password" class="o-input o-boxed" x-model="signForm.password2" autocomplete="new-password">
+                    <label for="st-cash">رصيد الدرج الآن (اختياري)</label>
+                    <input id="st-cash" type="number" min="0" class="o-input o-boxed" x-model="signForm.cash">
+                    <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading">
+                        <i class="fa-solid" :class="loading ? 'fa-spinner fa-spin' : 'fa-check'"></i> افتح الحساب
+                    </button>
+                </div>
+                <button type="button" class="btn btn-link btn-block mt-2" @click="openGate('login')" data-go-login>عندي حساب بالفعل</button>
+                <p class="text-center small m-0" x-show="localMode && !cloudFixed"><button type="button" class="btn btn-link btn-sm" @click="gate = 'cloud'">ربط قاعدة البيانات السحابية</button></p>
             </form>
-            <form class="o-login-card" @submit.prevent="connectCloud()" x-show="cloud.open" x-cloak>
+            <form class="o-login-card" @submit.prevent="connectCloud()" x-show="gate === 'cloud'" x-cloak data-gate="cloud">
                 <div class="o-login-logo"><i class="fa-solid fa-cloud"></i></div>
                 <h2 class="text-center fs-4">ربط الجهاز بالسحابة</h2>
-                <p class="text-muted small">الصق إعدادات مشروع Firebase الخاص بالورشة (من: Project settings › General › Your apps › Config). نفس النص على كل جهاز يجعل الأجهزة تعمل على بيانات واحدة.</p>
+                <p class="text-muted small">الصق إعدادات مشروع Firebase الخاص بالبرنامج (من: Project settings › General › Your apps › Config). هذا الربط لهذا الجهاز فقط؛ لربط كل الأجهزة مرة واحدة توضع الإعدادات في ملف <span class="ltr">js/firebase-config.js</span>.</p>
                 <textarea class="o-textarea o-boxed ltr" rows="7" x-model="cloud.text" placeholder="const firebaseConfig = { apiKey: &quot;...&quot;, projectId: &quot;...&quot;, ... };" aria-label="إعدادات Firebase"></textarea>
                 <div class="o-alert danger mt-2" x-show="cloud.error" x-text="cloud.error"></div>
                 <button type="submit" class="btn btn-primary btn-lg btn-block mt-3"><i class="fa-solid fa-link"></i> ربط</button>
-                <button type="button" class="btn btn-link btn-block mt-1" @click="cloud.open = false; cloud.error = ''">رجوع</button>
+                <button type="button" class="btn btn-link btn-block mt-1" @click="cloud.error = ''; gate = 'login'; openGate()">رجوع</button>
             </form>
+        </div>
+    </template>
+
+    <!-- ================================================================== SUSPENDED BY THE PLATFORM -->
+    <template x-if="isLoggedIn && sub.state === 'suspended'">
+        <div class="o-login o-block-screen" data-suspended>
+            <div class="o-login-card text-center">
+                <div class="o-login-logo"><i class="fa-solid fa-lock"></i></div>
+                <h2 class="fs-4">حساب الورشة موقوف</h2>
+                <p class="text-muted" x-text="(shopRec && shopRec.Stop_Note) || 'بياناتك محفوظة زي ما هي. كلّم الدعم لإعادة التشغيل.'"></p>
+                <button class="btn btn-success btn-block" x-show="plat.Support_Phone" @click="askSupport()"><i class="fa-brands fa-whatsapp"></i> كلّم الدعم</button>
+                <button class="btn btn-secondary btn-block mt-2" @click="logout()"><i class="fa-solid fa-power-off"></i> تسجيل الخروج</button>
+            </div>
         </div>
     </template>
 
@@ -186,6 +219,10 @@
                 يتوفر إصدار جديد من التطبيق. <button class="btn btn-link btn-sm" @click="applyUpdate()">تحديث الآن</button>
             </div>
 
+            <div class="o-sub-banner" :class="subNote ? subNote.cls : ''" x-show="subNote && (nav.screen !== 'pos' || sub.locked)" x-cloak data-sub-banner>
+                <i class="fa-solid fa-hourglass-half"></i> <span x-text="subNote ? subNote.text : ''"></span> <button class="btn btn-link btn-sm" x-show="isAdmin" @click="openApp('settings', 'settings.subscription')">الاشتراك</button>
+            </div>
+
             <!-- ---------- HOME MENU ---------- -->
             <template x-if="nav.screen === 'home'">
                 <div class="o-home-menu">
@@ -196,7 +233,7 @@
                         </div>
                         <div class="o-alert info o-home-note" x-show="localMode && isAdmin && localNote" x-cloak>
                             <i class="fa-solid fa-hard-drive"></i>
-                            <span class="flex-1">البيانات محفوظة على هذا الجهاز فقط. خذ نسخة احتياطية بانتظام، أو اربط البرنامج بالسحابة ليعمل على أكثر من جهاز.</span>
+                            <span class="flex-1">وضع المعاينة: البيانات محفوظة على هذا الجهاز فقط لحد ما تتربط قاعدة البيانات السحابية. خذ نسخة احتياطية بانتظام.</span>
                             <button class="btn btn-sm btn-secondary" @click="downloadBackup()">نسخة احتياطية</button>
                             <button class="btn btn-sm btn-link" @click="openApp('settings')">الإعدادات</button>
                             <button class="btn btn-link btn-icon btn-sm" @click="hideLocalNote()" title="إخفاء"><i class="fa-solid fa-xmark"></i></button>
@@ -1530,16 +1567,19 @@
                                                 </div>
                                             </div>
 
-                                            <div class="o-separator"><i class="fa-solid fa-database text-brand"></i> قاعدة البيانات</div>
+                                            <div class="o-separator"><i class="fa-solid fa-key text-brand"></i> كود الورشة ومكان البيانات</div>
+                                            <div class="o-field-row"><span class="o-field-label">كود الورشة</span>
+                                                <div class="o-field-value d-flex align-items-center gap-2 flex-wrap"><b class="fs-5 ltr" x-text="shopCode" data-shop-code></b> <button class="btn btn-light btn-sm" @click="openWelcome({ username: '' })"><i class="fa-solid fa-qrcode"></i> بيانات الدخول والرابط</button></div>
+                                            </div>
                                             <template x-if="localMode">
                                                 <div>
                                                     <div class="o-field-row"><span class="o-field-label">مكان البيانات</span>
-                                                        <div class="o-field-value"><span class="badge badge-warning"><i class="fa-solid fa-hard-drive"></i> هذا الجهاز فقط</span></div>
+                                                        <div class="o-field-value"><span class="badge badge-warning"><i class="fa-solid fa-hard-drive"></i> هذا الجهاز فقط (معاينة)</span></div>
                                                     </div>
-                                                    <p class="small text-muted">البرنامج شغال بالكامل بدون إنترنت، لكن البيانات في متصفح هذا الجهاز وحده: مسح بيانات المتصفح يمسحها، ولا يراها جهاز آخر. خذ نسخة احتياطية بانتظام، أو اربطه بمشروع Firebase مجاني ليعمل على أكثر من جهاز.</p>
+                                                    <p class="small text-muted">البرنامج شغال بالكامل، لكن البيانات في متصفح هذا الجهاز وحده: مسح بيانات المتصفح يمسحها، ولا يراها جهاز آخر. بعد ربط قاعدة البيانات السحابية يفتح على أي جهاز ويكمل بدون إنترنت.</p>
                                                     <button class="btn btn-light btn-sm" x-show="!cloud.open" @click="cloud.open = true"><i class="fa-solid fa-cloud-arrow-up"></i> ربط بالسحابة</button>
                                                     <form x-show="cloud.open" @submit.prevent="connectCloud()">
-                                                        <p class="small mb-1">من موقع Firebase: أنشئ مشروعاً <b>جديداً للورشة</b>، ثم Project settings › General › Your apps › Config، وانسخ الكود هنا. الخطوات بالتفصيل في ملف <span class="ltr">FIREBASE_SETUP.md</span>.</p>
+                                                        <p class="small mb-1">من موقع Firebase: Project settings › General › Your apps › Config، وانسخ الكود هنا. الخطوات بالتفصيل في ملف <span class="ltr">FIREBASE_SETUP.md</span>.</p>
                                                         <textarea class="o-textarea o-boxed ltr" rows="7" x-model="cloud.text" placeholder="const firebaseConfig = { apiKey: &quot;...&quot;, projectId: &quot;...&quot;, ... };" aria-label="إعدادات Firebase"></textarea>
                                                         <p class="small text-danger m-0" x-show="cloud.error" x-text="cloud.error"></p>
                                                         <button class="btn btn-primary btn-sm mt-1"><i class="fa-solid fa-link"></i> ربط الجهاز</button>
@@ -1550,11 +1590,16 @@
                                             <template x-if="!localMode">
                                                 <div>
                                                     <div class="o-field-row"><span class="o-field-label">مكان البيانات</span>
-                                                        <div class="o-field-value"><span class="badge badge-success"><i class="fa-solid fa-cloud"></i> السحابة (Firebase)</span> <span class="small text-muted ltr" x-text="dbProject"></span></div>
+                                                        <div class="o-field-value"><span class="badge badge-success"><i class="fa-solid fa-cloud"></i> السحابة</span> <span class="small text-muted ltr" x-show="!cloudFixed" x-text="dbProject"></span></div>
                                                     </div>
-                                                    <p class="small text-muted">البيانات متزامنة لحظياً بين كل الأجهزة، ونسخة منها على هذا الجهاز للعمل بدون إنترنت.</p>
-                                                    <div class="o-alert info" x-show="cloud.localData"><i class="fa-solid fa-circle-info"></i> <span class="flex-1">على هذا الجهاز بيانات سُجلت قبل الربط بالسحابة.</span> <button class="btn btn-secondary btn-sm" :disabled="cloud.moving" @click="moveToCloud()">نقلها إلى السحابة</button></div>
-                                                    <button class="btn btn-link btn-sm p-0" x-show="!cloudFixed" @click="disconnectCloud()">فصل هذا الجهاز عن السحابة</button>
+                                                    <p class="small text-muted">البيانات متزامنة لحظياً بين كل الأجهزة، ونسخة كاملة منها على هذا الجهاز للعمل بدون إنترنت: ما تسجله أوفلاين يُرفع لوحده لما الاتصال يرجع.</p>
+                                                    <div class="o-alert info mb-2" x-show="cloud.shops.length" data-local-data>
+                                                        <i class="fa-solid fa-circle-info"></i> على هذا الجهاز بيانات سُجلت قبل الربط بالسحابة:
+                                                        <select class="o-select o-select-inline" x-model="cloud.pick"><template x-for="s in cloud.shops" :key="s.code"><option :value="s.code" x-text="(s.name || s.code) + ' (' + s.count + ' سجل)'"></option></template></select>
+                                                        <button class="btn btn-secondary btn-sm" :disabled="cloud.moving" @click="moveToCloud()">نقلها إلى السحابة</button>
+                                                    </div>
+                                                    <button class="btn btn-link btn-sm p-0" @click="leaveDevice()"><i class="fa-solid fa-eraser"></i> الخروج ومسح نسخة البيانات من هذا الجهاز</button>
+                                                    <button class="btn btn-link btn-sm" x-show="!cloudFixed" @click="disconnectCloud()">فصل هذا الجهاز عن السحابة</button>
                                                 </div>
                                             </template>
                                             <div class="mt-2"><button class="btn btn-light btn-sm" @click="openApp('inventory', 'inventory.import')"><i class="fa-solid fa-file-import"></i> استيراد أصناف وعملاء ومديونيات من شيت</button></div>
@@ -1613,6 +1658,48 @@
                                     </div>
                                 </template>
 
+                                <!-- ======================= SETTINGS › SUBSCRIPTION ======================= -->
+                                <template x-if="current.kind === 'action' && ca.template === 'subscription'">
+                                    <div class="o-form-sheet-bg" x-init="loadSubscription()">
+                                        <div class="o-form-sheet" style="max-width:900px" data-subscription>
+                                            <div class="o-sub-head" :class="'is-' + sub.state">
+                                                <div class="flex-1"><h3 class="m-0" x-text="(shopRec && shopRec.Name) || shopName"></h3><span class="text-muted small">كود الورشة <b class="ltr" x-text="shopCode"></b></span></div>
+                                                <span class="badge fs-6" :class="subBadge.cls" x-text="subBadge.text" data-sub-state></span>
+                                            </div>
+                                            <div class="o-sub-facts">
+                                                <div><small>ساري حتى</small><b x-text="sub.until ? subUntil : (sub.state === 'open' ? 'بدون نهاية' : '—')" data-sub-until></b></div>
+                                                <div><small>الأيام الباقية</small><b x-text="sub.until ? Math.max(0, sub.days) : '—'"></b></div>
+                                                <div><small>الباقة</small><b x-text="(planOf((shopRec || {}).Plan) || {}).name || (sub.state === 'trial' ? 'تجربة' : '—')"></b></div>
+                                                <div><small>المستخدمون النشطون</small><b x-text="usersList.filter(u => u.active).length + (shopRec && shopRec.Max_Users ? ' من ' + shopRec.Max_Users : '')"></b></div>
+                                            </div>
+                                            <p class="small text-muted" x-show="localMode">وضع المعاينة: الاشتراكات تبدأ بعد ربط قاعدة البيانات السحابية. إدارة الورش والأسعار من <a href="admin.html" target="_blank" rel="noopener">لوحة إدارة المنصة</a>.</p>
+                                            <div class="o-alert info" x-show="subData.request" data-sub-request><i class="fa-solid fa-paper-plane"></i> <span x-text="subData.request ? 'طلب تجديد «' + subData.request.Plan_Name + '» اتبعت يوم ' + U.datetime(subData.request.Created) + ' ولسه بيتراجع.' : ''"></span></div>
+
+                                            <div class="o-separator"><i class="fa-solid fa-layer-group text-brand"></i> الباقات</div>
+                                            <div class="o-plan-grid">
+                                                <template x-for="p in (plat.Plans || [])" :key="p.id">
+                                                    <button type="button" class="o-plan" :class="subForm.plan === p.id ? 'active' : ''" @click="subForm.plan = p.id" :data-plan="p.id"><b x-text="p.name"></b><span class="o-plan-price" x-text="p.price ? U.money(p.price) : 'السعر من الدعم'"></span><small x-text="p.users ? 'لحد ' + p.users + ' مستخدمين' : 'عدد المستخدمين مفتوح'"></small></button>
+                                                </template>
+                                            </div>
+                                            <div class="o-pay-info" x-show="plat.Pay_Info" x-text="plat.Pay_Info"></div>
+                                            <form class="o-goods-grid mt-3" @submit.prevent="sendRenewal()">
+                                                <label><span>طريقة الدفع</span><select class="o-select o-boxed" x-model="subForm.method" data-sub-method><option value="">— اختر —</option><option>إنستاباي</option><option>محفظة موبايل</option><option>تحويل بنكي</option><option>كاش</option></select></label>
+                                                <label><span>رقم العملية أو اسم المحوّل</span><input class="o-input o-boxed" x-model="subForm.ref" data-sub-ref></label>
+                                                <label><span>ملاحظة</span><input class="o-input o-boxed" x-model="subForm.note"></label>
+                                                <button class="btn btn-primary" :disabled="loading || !isOnline" data-sub-send><i class="fa-solid fa-paper-plane"></i> <span x-text="subData.request ? 'تعديل الطلب' : 'طلب تجديد'"></span></button>
+                                            </form>
+                                            <button class="btn btn-link btn-sm mt-1 p-0" x-show="plat.Support_Phone" @click="askSupport()"><i class="fa-brands fa-whatsapp"></i> كلّم الدعم على واتساب</button>
+
+                                            <div class="o-separator"><i class="fa-solid fa-receipt text-brand"></i> المدفوعات</div>
+                                            <p class="small text-muted" x-show="subData.loaded && !subData.payments.length">لا توجد مدفوعات مسجلة بعد.</p>
+                                            <div class="o-table-wrap" x-show="subData.payments.length">
+                                                <table class="o-list-table"><thead><tr><th>التاريخ</th><th>الباقة</th><th class="text-end">المبلغ</th><th>الطريقة</th><th>ساري حتى</th></tr></thead>
+                                                    <tbody><template x-for="p in subData.payments" :key="p.ID"><tr><td x-text="U.date(p.Created)"></td><td x-text="p.Plan_Name || '—'"></td><td class="text-end" x-text="U.money(p.Amount)"></td><td x-text="[p.Method, p.Ref].filter(Boolean).join(' • ') || '—'"></td><td x-text="p.Until ? U.date(p.Until) : 'بدون نهاية'"></td></tr></template></tbody></table>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </template>
+
                                 <!-- ======================= SETTINGS › FEATURES ======================= -->
                                 <template x-if="current.kind === 'action' && ca.template === 'features'">
                                     <div class="o-settings-page" x-init="FEATURES.forEach(f => initFeatDraft(f))">
@@ -1627,10 +1714,6 @@
                                             <div class="o-settings-intro">
                                                 <i class="fa-solid fa-toggle-on"></i>
                                                 <div><b>فعّل ما تحتاجه فقط.</b> كل خاصية مستقلة: إيقافها يخفي شاشاتها وقوائمها ويعيد التطبيق كما كان، دون حذف أي بيانات سُجلت أثناء تشغيلها. تظهر الإعدادات الإضافية لكل خاصية بعد تفعيلها.</div>
-                                            </div>
-                                            <div class="o-settings-intro warn" x-show="deniedTables.length" x-cloak>
-                                                <i class="fa-solid fa-shield-halved"></i>
-                                                <div><b>قواعد قاعدة البيانات قديمة.</b> انشر ملف <code>firestore.rules</code> المرفق بالإصدار من Firebase Console › Firestore › Rules ثم Publish، وإلا تبقى بعض الخصائص بدون بيانات: <span x-text="deniedTables.join('، ')"></span></div>
                                             </div>
                                             <template x-for="sec in FEATURE_SECTIONS.filter(x => featSectionList(x.id).length)" :key="sec.id">
                                                 <section class="o-settings-section">
@@ -1674,7 +1757,7 @@
                                                                             <div class="small text-muted" x-show="bk.loaded && !bk.list.length">لا توجد نسخ محفوظة على هذا الجهاز بعد.</div>
                                                                             <template x-for="b in bk.list" :key="b.id">
                                                                                 <div class="o-mini-row">
-                                                                                    <span><i class="fa-solid fa-box-archive text-muted"></i> <b x-text="U.date(b.id)"></b> <small class="text-muted" x-text="U.int(b.count) + ' سجل • ' + (b.size / 1048576).toFixed(2) + ' MB'"></small></span>
+                                                                                    <span><i class="fa-solid fa-box-archive text-muted"></i> <b x-text="U.date(b.day)"></b> <small class="text-muted" x-text="U.int(b.count) + ' سجل • ' + (b.size / 1048576).toFixed(2) + ' MB'"></small></span>
                                                                                     <span class="text-nowrap"><button class="btn btn-link btn-sm" @click="downloadLocalBackup(b.id)">تنزيل</button><button class="btn btn-link btn-sm text-danger" @click="restoreLocalBackup(b.id)">استعادة</button></span>
                                                                                 </div>
                                                                             </template>
@@ -4492,7 +4575,7 @@
                         </div>
                     </template>
                     <p class="small text-muted" x-show="feat('perms') && userForm.role === 'admin'">المدير يملك كل الصلاحيات.</p>
-                    <p class="small text-muted" x-show="!userForm._editing">كلمات المرور محفوظة في Firebase Authentication ولا يطّلع عليها أحد.</p>
+                    <p class="small text-muted" x-show="!userForm._editing">الموظف بيدخل بكود الورشة <b class="ltr" x-text="shopCode"></b> واسم المستخدم وكلمة المرور. كلمات المرور لا يطّلع عليها أحد.</p>
                     <p class="small text-muted" x-show="userForm._editing && !userForm._self">كلمة المرور يغيّرها الموظف بنفسه من قائمته (تغيير كلمة المرور). لمنعه من الدخول أوقف الحساب.</p>
                 </div>
                 <div class="o-dialog-footer">
@@ -4500,6 +4583,31 @@
                     <button type="button" class="btn btn-secondary" @click="closeDialog()">إلغاء</button>
                 </div>
             </form>
+        </div>
+    </template>
+
+    <!-- What somebody needs to sign in: after registering the workshop, after adding a user, from the settings -->
+    <template x-if="dialog === 'welcome'">
+        <div class="o-dialog-backdrop" @click.self="closeDialog()">
+            <div class="o-dialog sm" data-welcome>
+                <div class="o-dialog-header"><h4 x-text="welcome.fresh ? 'مبروك، ورشتك جاهزة' : welcome.staff ? 'المستخدم جاهز للدخول' : 'بيانات الدخول'"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
+                <div class="o-dialog-body text-center">
+                    <p class="mb-1" x-text="welcome.fresh ? 'ده كود ورشتك. كل واحد بيدخل بالكود + اسم المستخدم + كلمة المرور، فاحتفظ بيه.' : 'ابعت البيانات دي للموظف، وقوله كلمة المرور بنفسك.'"></p>
+                    <div class="o-shop-code ltr" x-text="shopCode" data-code></div>
+                    <p x-show="welcome.username" class="mb-1">اسم المستخدم: <b x-text="welcome.username"></b></p>
+                    <template x-if="!localMode"><div>
+                        <div class="o-qr-box" x-html="qrSvg(shopLink, 3)"></div>
+                        <p class="small text-muted ltr mt-1 mb-0" style="overflow-wrap:anywhere" x-text="shopLink"></p>
+                    </div></template>
+                    <p class="small text-muted mt-2 mb-0" x-show="welcome.fresh && sub.state === 'trial'" x-text="'التجربة المجانية لحد ' + subUntil + '. الاشتراك من الإعدادات.'"></p>
+                    <p class="small text-muted mt-2 mb-0" x-show="localMode">وضع المعاينة: البيانات على هذا الجهاز فقط لحد ما تتربط قاعدة البيانات السحابية.</p>
+                </div>
+                <div class="o-dialog-footer">
+                    <button class="btn btn-primary" @click="closeDialog()" data-welcome-ok>تمام</button>
+                    <button class="btn btn-success" x-show="!localMode" @click="shareLogin(welcome.username)"><i class="fa-brands fa-whatsapp"></i> واتساب</button>
+                    <button class="btn btn-secondary" x-show="!localMode" @click="copyText(loginText(welcome.username), 'تم نسخ بيانات الدخول')"><i class="fa-regular fa-copy"></i> نسخ</button>
+                </div>
+            </div>
         </div>
     </template>
 

@@ -2,14 +2,22 @@
    Embedded server: the whole backend runs inside the app on Firebase
    (or, before a Firebase project is connected, on js/local-db.js which
    offers the same interface over the browser's own database).
-   - Authentication: Firebase Auth (email/password; usernames are mapped
-     to internal e-mail addresses, so staff log in with a plain username).
-   - Database: Cloud Firestore, one collection per table. Live listeners
-     keep every device in sync; the local IndexedDB cache makes the app
-     work offline and uploads pending writes when the connection returns.
+   - Many workshops share one database. Each one is a tenant with a six
+     digit code: all its records live under Shops/{code}/… and the database
+     rules (firestore.rules) let nobody else read or write them.
+   - Authentication: Firebase Auth (email/password; the workshop's code and
+     the username are mapped to an internal e-mail address, so staff log in
+     with a plain username, and two workshops may both have an "ahmed").
+   - Database: Cloud Firestore. The tables of a workshop share two
+     collections: Records (read by all its staff) and Private (administrators
+     only); a record's document is called "table~id". A device keeps a full
+     copy and asks the cloud only for what changed since it last looked (U_ =
+     server time of a record's last write), so it starts at once, works
+     offline, and uploads pending writes when the connection returns.
    - Every business operation (sale, purchase, return...) is one atomic
      batch: stock, cash drawer, wallets and the audit log change together.
-   Public API: window.Server (init, login, logout, call, startSync...).
+   - When the subscription runs out the workshop can read but not record.
+   Public API: window.Server (init, login, signUp, logout, call, startSync...).
    ===================================================================== */
 (function () {
     const MAIN_STORE = 'الرئيسي';
@@ -24,19 +32,34 @@
         'Vehicles', 'CustDebts', 'ScrapIn', 'Settlements'];
     /** Read by administrators only (staff devices do not download them). */
     const ADMIN_TABLES = ['Audit', 'Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets', 'Settlements'];
-    /** Added with the optional features: a device whose database rules are older just sees them empty. */
-    const OPTIONAL_TABLES = ['Employees', 'Attendance', 'EmpTx', 'Payslips', 'PurchaseOrders', 'Promotions', 'Coupons', 'Loyalty', 'BankAccounts', 'BankTx', 'Cheques', 'Assets'];
     const NO_RESTORE = ['Users', 'Audit', 'Counters'];
     /** Documents that get a sequential, gap-free number (per year) once they reach the server. */
     const NUMBERED = { Sales: { key: 'Invoice_ID', prefix: 'INV' }, Returns: { key: 'ID', prefix: 'RET' }, Purchases: { key: 'ID', prefix: 'PUR' }, PurchaseReturns: { key: 'ID', prefix: 'PRT' }, JournalEntries: { key: 'ID', prefix: 'JE' }, CustPayments: { key: 'ID', prefix: 'RCV' }, PurchaseOrders: { key: 'ID', prefix: 'PO' },
         Maintenance: { key: 'ID', prefix: 'JOB', prefixOf: r => (r.Kind === 'charge' ? 'CHG' : 'JOB') } };
-    const USER_DOMAIN = '@users.workshop-erp.app';
+    const { USER_DOMAIN, emailFor, codeOf } = Sub;
 
     let app = null, auth = null, db = null, FV = null, emulator = null;
-    const cache = {};
-    TABLES.forEach(t => { cache[t] = []; });
+    const cache = {}, rows = {};                             // table → sorted records, table → Map(id → record)
+    TABLES.forEach(t => { cache[t] = []; rows[t] = new Map(); });
     const meta = { pending: {}, fromCache: {}, loaded: {} };
     let unsubs = [], onDataCb = null, emitTimer = null, numberTimer = null;
+
+    // ------------------------------------------------------------------ the workshop signed in (tenant)
+    let shop = '', shopDoc = null, skew = 0;
+    const shopRef = () => db.collection('Shops').doc(shop);
+    /** Tables with a collection of their own: the accounts (the rules look them up), and what is opened one by one or by customers. */
+    const OWN = ['Users', 'Audit', 'Attachments', 'Track', 'Catalog', 'Billing'];
+    /** All the others share two collections, so a device follows the whole workshop with three listeners instead of fifty
+        (each listener costs reads every time the program is opened). */
+    const place = t => (OWN.includes(t) ? t : ADMIN_TABLES.includes(t) ? 'Private' : 'Records');
+    const inShop = c => shopRef().collection(c);
+    /** A record of a table, by its document id. */
+    const docAt = (t, id) => { const c = place(t); return inShop(c).doc(c === t ? id : t + '~' + id); };
+    const autoId = () => db.collection('Shops').doc().id;
+    /** Time by the server's clock, as far as it is known (never before the last record it confirmed): subscriptions do not
+        follow a wrong clock on the device. */
+    const nowMs = () => Math.max(Date.now() + skew, (marks.Records || {}).at || 0);
+    const stamped = o => Object.assign(o, { U_: FV.serverTimestamp() });
 
     // ------------------------------------------------------------------ utils
     const num = v => { const n = Number(v); return isFinite(n) ? n : 0; };
@@ -65,24 +88,13 @@
     /** Local mode needs no connection: what is saved on this device is saved. */
     const online = () => !!window.LOCAL_MODE || navigator.onLine;
 
-    function emailFor(username) {
-        const key = String(username || '').trim().toLowerCase();
-        let hex = Array.from(new TextEncoder().encode(key)).map(b => b.toString(16).padStart(2, '0')).join('');
-        if (hex.length > 56) {
-            let h = 2166136261;
-            for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
-            hex = hex.slice(0, 48) + h.toString(16).padStart(8, '0');
-        }
-        return 'u' + hex + USER_DOMAIN;
-    }
-
     function errMsg(e) {
         const code = (e && e.code) || '';
         const map = {
-            'auth/invalid-credential': 'اسم المستخدم أو كلمة المرور غير صحيحة',
-            'auth/wrong-password': 'اسم المستخدم أو كلمة المرور غير صحيحة',
-            'auth/user-not-found': 'اسم المستخدم أو كلمة المرور غير صحيحة',
-            'auth/invalid-login-credentials': 'اسم المستخدم أو كلمة المرور غير صحيحة',
+            'auth/invalid-credential': 'كود الورشة أو اسم المستخدم أو كلمة المرور غير صحيح',
+            'auth/wrong-password': 'كود الورشة أو اسم المستخدم أو كلمة المرور غير صحيح',
+            'auth/user-not-found': 'كود الورشة أو اسم المستخدم أو كلمة المرور غير صحيح',
+            'auth/invalid-login-credentials': 'كود الورشة أو اسم المستخدم أو كلمة المرور غير صحيح',
             'auth/too-many-requests': 'محاولات كثيرة خاطئة، انتظر قليلاً ثم أعد المحاولة',
             'auth/network-request-failed': 'لا يوجد اتصال بالإنترنت',
             'auth/email-already-in-use': 'اسم المستخدم مسجل بالفعل',
@@ -113,60 +125,137 @@
     // ------------------------------------------------------------------ auth
     function onAuth(cb) { init(); return auth.onAuthStateChanged(cb); }
     async function profile(uid) {
-        const s = await db.collection('Users').doc(uid).get();
+        const s = await docAt('Users', uid).get();
         return s.exists ? Object.assign({ uid }, s.data()) : null;
     }
-    function sessionFrom(p) { return { username: p.Username, role: p.Role === 'admin' ? 'admin' : 'worker', store: p.Store || MAIN_STORE, uid: p.uid }; }
-    async function login(username, password) {
+    function sessionFrom(p) { return { username: p.Username, role: p.Role === 'admin' ? 'admin' : 'worker', store: p.Store || MAIN_STORE, uid: p.uid, shop }; }
+    /** f: { shop: code of the workshop, username, password } */
+    async function login(f) {
         init();
+        const code = Sub.readCode(f.shop);
+        if (code.length !== 6) return fail('اكتب كود الورشة (6 أرقام)');
         try {
-            const cred = await auth.signInWithEmailAndPassword(emailFor(username), password);
+            const cred = await auth.signInWithEmailAndPassword(emailFor(code, f.username), f.password);
+            shop = code;
             const p = await profile(cred.user.uid);
-            if (!p) { await auth.signOut(); return fail('هذا الحساب غير مسجل في النظام'); }
+            if (!p) { await auth.signOut(); return fail('هذا الحساب غير مسجل في الورشة'); }
             if (p.Active === false) { await auth.signOut(); return fail('هذا الحساب موقوف، راجع المدير'); }
             return { success: true, user: sessionFrom(p) };
         } catch (e) { return fail(errMsg(e)); }
     }
-    async function logout() { stopSync(); if (auth) await auth.signOut(); }
+    /** Is something recorded on this device still waiting for the connection? */
+    async function unsentNow() {
+        if (window.LOCAL_MODE || !db) return false;
+        return pending() || Promise.race([db.waitForPendingWrites().then(() => false, () => false), sleep(1500).then(() => true)]);
+    }
+    /** Signs out. The copy of the data stays for the next time, unless the user asks to clear it (and all of it was uploaded). */
+    async function logout(opts) {
+        const clear = !!(opts && opts.wipe) && !window.LOCAL_MODE && !(await unsentNow());
+        stopSync();
+        if (auth) await auth.signOut();
+        if (!clear) return;
+        U.memDel('sync');
+        try { await db.terminate(); await db.clearPersistence(); } catch (e) { /* open in another tab: it stays */ }
+    }
     async function currentSession() {
         const u = auth && auth.currentUser;
         if (!u) return null;
+        shop = codeOf(u.email) || shop;
         const p = await profile(u.uid);
         return p ? Object.assign(sessionFrom(p), { active: p.Active !== false }) : null;
     }
-    /** true when the database has never been set up (no administrator yet). */
-    async function needsSetup() {
+    /** Go on with the session kept on this device before the server answers. */
+    function resume(code) { init(); shop = String(code || ''); }
+
+    /** What the platform owner decided: trial days, plans and prices, support phone (readable before signing in). */
+    async function platform() {
         init();
-        try { const s = await db.collection('meta').doc('setup').get({ source: 'server' }); return !s.exists; }
-        catch (e) { return false; }
+        let s = {};
+        try { const d = await db.collection('Platform').doc('settings').get(); if (d.exists) s = d.data(); } catch (e) { /* offline, or not saved yet */ }
+        const p = Object.assign({}, Sub.DEFAULTS, s);
+        if (!Array.isArray(p.Plans)) p.Plans = Sub.DEFAULTS.Plans;
+        return p;
     }
-    /** First run: create the first administrator account and the base settings. */
-    async function setupAdmin(f) {
-        init();
-        const username = String(f.username || '').trim();
-        if (!username || !f.password) return fail('أدخل اسم المستخدم وكلمة المرور');
-        if (String(f.password).length < 6) return fail('كلمة المرور 6 أحرف على الأقل');
+    /** Compares the device's clock with the time the site's server reports. Milliseconds to add to the device's clock. */
+    async function checkClock() {
         try {
+            const from = Date.now(), r = await fetch('manifest.json?t=' + from, { method: 'HEAD', cache: 'no-store' }), at = Date.parse(r.headers.get('date') || ''), to = Date.now();
+            if (at && to - from < 20000) { const d = at - (from + to) / 2; skew = Math.abs(d) > 90000 ? Math.round(d) : 0; }
+        } catch (e) { /* offline: the device's own clock */ }
+        return skew;
+    }
+
+    /** The first records of a workshop: its drawer, its name, the services and the old-battery item (goods start empty). */
+    async function seedShop(f, username) {
+        const b = db.batch(), t = nowIso();
+        b.set(docAt('Settings', 'Shop_Cash'), stamped({ Key: 'Shop_Cash', Value: num(f.cash) }));
+        if (f.shop) b.set(docAt('Config', 'shop_name'), stamped({ Key: 'shop_name', Value: String(f.shop) }));
+        if (f.phone) b.set(docAt('Config', 'shop_phone'), stamped({ Key: 'shop_phone', Value: String(f.phone) }));
+        b.set(docAt('Config', 'seeded'), stamped({ Key: 'seeded', Value: t }));
+        [Act.SCRAP].concat(Act.seedServices()).forEach(p => b.set(docAt('Inventory', docId(p.Code)), stamped(productSeed(p, t))));
+        b.set(docAt('Audit', autoId()), stamped({ Time: t, User: username, Store: MAIN_STORE, Action: 'setup', Details: 'إعداد الورشة لأول مرة' }));
+        await b.commit();
+    }
+    /** A new workshop registers itself: f = { shop: its name, username, password, phone, cash }. */
+    async function signUp(f) {
+        init();
+        const name = String(f.shop || '').trim().replace(/\s+/g, ' '), username = String(f.username || '').trim(), phone = Act.latin(f.phone).replace(/[^\d+]/g, '');
+        if (name.length < 2) return fail('اكتب اسم الورشة');
+        if (!/^\+?\d{8,15}$/.test(phone)) return fail('اكتب رقم الموبايل كامل');
+        if (!username) return fail('اكتب اسم المستخدم');
+        if (username.length > 40) return fail('اسم المستخدم طويل');
+        if (String(f.password || '').length < 6) return fail('كلمة المرور 6 أحرف على الأقل');
+        const p = await platform();
+        if (p.Signup === false) return fail('التسجيل من هنا مقفول حالياً: كلّم الدعم يفتح لك حساب');
+        await checkClock();
+        for (let tries = 0; ; tries++) {
+            const code = Sub.newCode();
             let cred;
-            try { cred = await auth.createUserWithEmailAndPassword(emailFor(username), f.password); }
-            catch (e) {
-                if (e.code !== 'auth/email-already-in-use') throw e;
-                cred = await auth.signInWithEmailAndPassword(emailFor(username), f.password); // resume an interrupted setup
+            try { cred = await auth.createUserWithEmailAndPassword(emailFor(code, username), f.password); }
+            catch (e) { if (e.code === 'auth/email-already-in-use' && tries < 5) continue; return fail(errMsg(e)); }
+            shop = code;
+            const uid = cred.user.uid, now = nowMs(), days = num(p.Trial_Days) || Sub.DEFAULTS.Trial_Days;
+            try {
+                const b = db.batch();
+                b.set(shopRef(), { Code: code, Name: name, Owner: username, Owner_Uid: uid, Phone: phone, Created: now, Status: 'trial', Plan: '', Paid_Until: window.LOCAL_MODE ? 0 : Sub.extend(now, 0, days, now), Max_Users: 0, Last_Seen: now });
+                b.set(docAt('Users', uid), stamped({ Username: username, Username_Key: username.toLowerCase(), Role: 'admin', Store: MAIN_STORE, Active: true, Created: nowIso() }));
+                await b.commit();
+            } catch (e) {
+                await cred.user.delete().catch(() => { });
+                shop = '';
+                if (e.code === 'permission-denied') { if (tries < 2) continue; return fail('تعذر فتح الحساب: المنصة لم تُجهَّز بعد أو التسجيل مقفول. كلّم الدعم'); }
+                return fail(errMsg(e));
             }
-            const uid = cred.user.uid, t = nowIso();
-            const b1 = db.batch();
-            b1.set(db.collection('Users').doc(uid), { Username: username, Username_Key: username.toLowerCase(), Role: 'admin', Store: MAIN_STORE, Active: true, Created: t });
-            b1.set(db.collection('meta').doc('setup'), { Created: t, By: username });
-            await b1.commit();
-            const b2 = db.batch();
-            b2.set(db.collection('Settings').doc('Shop_Cash'), { Key: 'Shop_Cash', Value: num(f.cash) });
-            if (f.shop) b2.set(db.collection('Config').doc('shop_name'), { Key: 'shop_name', Value: String(f.shop) });
-            // what the workshop orders and the exchange of old batteries need: the services and the old-battery item (goods start empty)
-            [Act.SCRAP].concat(Act.seedServices()).forEach(p => b2.set(db.collection('Inventory').doc(docId(p.Code)), productSeed(p, t)));
-            b2.set(db.collection('Audit').doc(), { Time: t, User: username, Store: MAIN_STORE, Action: 'setup', Details: 'إعداد النظام لأول مرة' });
-            await b2.commit();
-            return { success: true, user: sessionFrom({ Username: username, Role: 'admin', Store: MAIN_STORE, uid }) };
+            try { await seedShop({ cash: f.cash, shop: name, phone }, username); } catch (e) { /* done again at the first start (repairSeed) */ }
+            return { success: true, code, user: sessionFrom({ Username: username, Role: 'admin', Store: MAIN_STORE, uid }) };
+        }
+    }
+    /** A workshop opened by the platform owner, or whose registration was cut short, gets its first records now. */
+    async function repairSeed(ctx) {
+        if (!ctx.isAdmin || cfgValue('seeded') || cache.Inventory.length || !online()) return false;
+        try { await seedShop({ cash: 0, shop: cfgValue('shop_name') ? '' : (shopDoc || {}).Name, phone: cfgValue('shop_phone') ? '' : (shopDoc || {}).Phone }, ctx.user); return true; } catch (e) { return false; }
+    }
+
+    // ---------------- the workshop's own subscription
+    const subNow = () => Sub.state(shopDoc, nowMs());
+    /** Asks the platform owner to renew: one open request per workshop. */
+    async function requestRenewal(d, ctx) {
+        if (!ctx.isAdmin) return fail('هذه العملية للمديرين فقط');
+        const text = (v, n) => String(v === undefined || v === null ? '' : v).trim().slice(0, n);
+        try {
+            await db.collection('SubRequests').doc(shop).set({
+                Shop: shop, Name: text((shopDoc || {}).Name, 120), Phone: text(d.phone || (shopDoc || {}).Phone, 30), Plan: text(d.plan, 40), Plan_Name: text(d.planName, 60), Months: num(d.months), Price: num(d.price),
+                Method: text(d.method, 40), Ref: text(d.ref, 80), Note: text(d.note, 300), By: ctx.user, Created: nowMs(), Status: 'new'
+            });
+            return { success: true };
         } catch (e) { return fail(errMsg(e)); }
+    }
+    /** The open request and the payments recorded for this workshop. */
+    async function billing() {
+        const out = { request: null, payments: [] };
+        try { const r = await db.collection('SubRequests').doc(shop).get(); out.request = r.exists ? r.data() : null; } catch (e) { /* offline */ }
+        try { const s = await inShop('Billing').get(); out.payments = s.docs.map(x => x.data()).sort((a, b) => num(b.Created) - num(a.Created)); } catch (e) { /* offline */ }
+        return out;
     }
 
     /** A new inventory record: no quantity and no price yet. */
@@ -174,17 +263,37 @@
 
     // ------------------------------------------------------------------ live data
     function sortKey(r) { return String(r.Date || r.Time || r.Open_Time || r.Added_Date || r.Created || ''); }
-    function rebuild(t, snap) {
-        const rows = snap.docs.map(d => {
-            const o = d.data();
-            Object.defineProperty(o, '_id', { value: d.id, enumerable: false });
-            return o;
-        });
-        if (t === 'Audit') rows.reverse();
-        else rows.sort((a, b) => { const x = sortKey(a), y = sortKey(b); return x < y ? -1 : x > y ? 1 : 0; });
-        rows.forEach((o, i) => Object.defineProperty(o, '_i', { value: i, enumerable: false }));
-        cache[t] = rows;
+    const hidden = (o, k, value) => Object.defineProperty(o, k, { value, enumerable: false, writable: true, configurable: true });
+    let seq = 0;
+    const heard = new Map();                                 // table/id → when a listener last spoke about it
+    /** [table, id] of a document found in one of the collections. */
+    function split(g, id) {
+        if (OWN.includes(g)) return [g, id];
+        const cut = id.indexOf('~');
+        return [id.slice(0, cut), id.slice(cut + 1)];
     }
+    /** Server time of a record's last write; 0 while a change of ours is still on its way. */
+    const writtenAt = (d, at) => (at && at.toMillis && !d.metadata.hasPendingWrites ? at.toMillis() : 0);
+    /** Keep a record; returns its table. */
+    function put(g, d) {
+        const [t, id] = split(g, d.id);
+        if (!rows[t]) return '';
+        const o = d.data(), at = o.U_;
+        delete o.U_;
+        hidden(o, '_id', id); hidden(o, '_i', 0); hidden(o, '_u', writtenAt(d, at));
+        rows[t].set(id, o);
+        return t;
+    }
+    function rebuild(t) {
+        const list = Array.from(rows[t].values()), dir = t === 'Audit' ? -1 : 1;
+        list.sort((a, b) => { const x = sortKey(a), y = sortKey(b); return x < y ? -dir : x > y ? dir : a._id < b._id ? -1 : 1; });
+        list.forEach((o, i) => { o._i = i; });
+        cache[t] = list;
+    }
+    let openWrites = 0, leftover = false;
+    /** Something recorded here has not reached the server yet. */
+    const pending = () => openWrites > 0 || leftover || Object.values(meta.pending).some(Boolean);
+    const offlineNow = () => Object.values(meta.fromCache).some(Boolean);
     function emit() {
         clearTimeout(emitTimer);
         emitTimer = setTimeout(() => {
@@ -192,71 +301,196 @@
             const tables = {};
             TABLES.forEach(t => { tables[t] = cache[t]; });
             onDataCb({
-                tables,
-                pending: Object.values(meta.pending).some(Boolean),
-                offline: Object.values(meta.fromCache).some(Boolean),
-                loaded: TABLES.every(t => meta.loaded[t] || !watched(t)),
-                denied: meta.denied || []
+                tables, shop: shopDoc, now: nowMs(),
+                pending: pending(),
+                offline: offlineNow(),
+                loaded: GROUPS.every(g => meta.loaded[g] || !watched(g))
             });
-            if (!Object.values(meta.pending).some(Boolean) && !Object.values(meta.fromCache).some(Boolean)) {
-                clearTimeout(numberTimer); numberTimer = setTimeout(numberPending, 1500);
-            }
+            if (!pending() && !offlineNow()) { clearTimeout(numberTimer); numberTimer = setTimeout(numberPending, 1500); }
         }, 40);
     }
-    let syncAdmin = false, syncGen = 0;
-    const watched = t => syncAdmin || !ADMIN_TABLES.includes(t);
+
+    // ---------------- the collections a device follows, and up to when its copy of each is complete (at) with how many records (n)
+    const GROUPS = ['Records', 'Private', 'Users'], MARGIN = 10 * 60000;
+    let syncAdmin = false, syncGen = 0, onErrorCb = null, shopUnsub = null, asleep = false, auditOn = false;
+    let marks = {}, markTimer = null, unsent = [];
+    const dirty = new Set();
+    const watched = g => GROUPS.includes(g) && (g !== 'Private' || syncAdmin);
+    const readMarks = () => { try { return JSON.parse(U.memGet('sync') || '{}') || {}; } catch (e) { return {}; } };
+    function markLater(g) {
+        dirty.add(g);
+        clearTimeout(markTimer);
+        markTimer = setTimeout(() => {
+            if (!shop || !onDataCb) return;
+            dirty.forEach(x => {
+                let at = 0, n = 0;
+                TABLES.forEach(t => { if (place(t) === x) rows[t].forEach(o => { if (o._u) { n++; if (o._u > at) at = o._u; } }); });
+                marks[x] = { at, n };
+            });
+            dirty.clear();
+            U.memSet('sync', JSON.stringify(marks));
+        }, 800);
+    }
+    /** Read records again from the device's copy: after a write of ours, and when the server refuses one. */
+    async function reread(refs) {
+        const asked = seq, gen = syncGen, hit = new Set();
+        await Promise.all(refs.map(async ([t, id]) => {
+            let d = null;
+            try { d = await docAt(t, id).get({ source: 'cache' }); } catch (e) { /* not in the copy */ }
+            if (gen !== syncGen || (heard.get(t + '/' + id) || 0) > asked) return;       // a listener knows better by now
+            if (d && d.exists) put(place(t), d); else rows[t].delete(id);
+            hit.add(t);
+        }));
+        if (gen !== syncGen || !hit.size) return;
+        hit.forEach(rebuild); emit();
+    }
+    const tabs = typeof BroadcastChannel === 'undefined' || window.LOCAL_MODE ? null : new BroadcastChannel('wsh-sync');
+    const followed = refs => refs.filter(r => rows[r[0]] && watched(place(r[0])));
+    if (tabs) tabs.onmessage = ev => { const m = ev.data; if (m && m.shop === shop && onDataCb) reread(followed(m.refs)); };
+    /** Our own write shows at once, here and in the other tabs, before the server answers. A listener that asks for "written
+        after such a time" does not see it: until the server answers the record has no time. */
+    async function touch(refs) {
+        const list = window.LOCAL_MODE || !onDataCb ? [] : followed(refs);
+        if (!list.length) return;
+        await reread(list);
+        if (tabs) tabs.postMessage({ shop, refs: list });
+    }
+
+    /** A listener can be refused while the user's own profile is still on its way to the server (right after
+        registering or signing in): it is tried a few times before that is reported. */
+    function listen(g, from, attempt, gen) {
+        let q = inShop(g);
+        if (g === 'Audit') q = q.orderBy('Time', 'desc').limit(500);
+        else if (from > 0) q = q.where('U_', '>', firebase.firestore.Timestamp.fromMillis(from));
+        unsubs.push(q.onSnapshot({ includeMetadataChanges: true }, snap => {
+            if (gen !== syncGen) return;
+            const fresh = new Set(snap.docChanges().map(c => c.doc.id)), hit = new Set(), gone = [];
+            seq++;
+            snap.docChanges({ includeMetadataChanges: true }).forEach(c => {
+                const [t, id] = split(g, c.doc.id), key = t + '/' + id;
+                if (!rows[t]) return;
+                if (c.type === 'removed') {
+                    if (from > 0) { heard.delete(key); gone.push([t, id]); }         // changed here a moment ago, or a change that was refused: see the copy
+                    else { heard.set(key, seq); rows[t].delete(id); hit.add(t); }
+                    return;
+                }
+                heard.set(key, seq);
+                const known = rows[t].get(id);
+                if (known && !fresh.has(c.doc.id)) known._u = writtenAt(c.doc, c.doc.get('U_'));     // same content, now confirmed
+                else { put(g, c.doc); hit.add(t); }
+            });
+            if (gone.length) reread(gone);
+            meta.pending[g] = snap.metadata.hasPendingWrites;
+            meta.fromCache[g] = snap.metadata.fromCache;
+            meta.loaded[g] = true;
+            hit.forEach(rebuild);
+            if (!snap.metadata.fromCache && !window.LOCAL_MODE && g !== 'Audit') markLater(g);
+            emit();
+        }, err => {
+            if (gen !== syncGen || asleep) return;
+            if (err && err.code === 'permission-denied' && attempt < 6) { setTimeout(() => { if (gen === syncGen && onDataCb) listen(g, from, attempt + 1, gen); }, 700 * (attempt + 1)); return; }
+            refused(g, err, gen);
+        }));
+    }
+    /** The server refuses to show the data: an account that was stopped, or old database rules. */
+    async function refused(g, err, gen) {
+        let p;
+        if (err && err.code === 'permission-denied' && auth.currentUser) try { p = await profile(auth.currentUser.uid); } catch (e) { /* cannot tell */ }
+        if (gen !== syncGen || !onErrorCb) return;
+        onErrorCb(p === null || (p && p.Active === false) ? 'account' : g, err, errMsg(err));
+    }
+    async function openGroup(g, gen) {
+        const m = marks[g];
+        let from = 0;
+        if (!window.LOCAL_MODE && m) {
+            try {
+                const snap = await inShop(g).get({ source: 'cache' }), hit = new Set();
+                if (gen !== syncGen) return;
+                if (snap.size >= m.n) {
+                    snap.docs.forEach(d => { const t = put(g, d); if (t) hit.add(t); if (t && d.metadata.hasPendingWrites) unsent.push(split(g, d.id)); });
+                    if (m.at) from = Math.max(1, m.at - MARGIN);
+                    meta.loaded[g] = true; meta.fromCache[g] = true;
+                    hit.forEach(rebuild); emit();
+                }
+            } catch (e) { /* no copy here: everything is read again */ }
+        }
+        if (gen === syncGen) listen(g, from, 0, gen);
+    }
+    function openAll() {
+        const gen = ++syncGen;
+        unsent = []; marks = readMarks();
+        const opened = Promise.all(GROUPS.filter(watched).map(g => openGroup(g, gen)));
+        if (window.LOCAL_MODE) return;
+        // what an earlier session recorded offline: when it is through, those records are read as the server left them
+        let through = false;
+        db.waitForPendingWrites().catch(() => { }).then(async () => {
+            through = true;
+            if (gen !== syncGen) return;
+            leftover = false;
+            await opened; await reread(unsent); emit();
+        });
+        setTimeout(() => { if (!through && gen === syncGen) { leftover = true; emit(); } }, 300);
+    }
     function startSync(isAdmin, cb, onError) {
         init();
         stopSync();
-        onDataCb = cb; syncAdmin = !!isAdmin;
-        const gen = ++syncGen;
-        // A listener can be refused while the user's own profile is still on its way to the server
-        // (right after first-run setup or a new sign-in): retry a few times before reporting it.
-        const listen = (t, attempt) => {
-            let q = db.collection(t);
-            if (t === 'Audit') q = q.orderBy('Time', 'desc').limit(1000);
-            unsubs.push(q.onSnapshot({ includeMetadataChanges: true }, snap => {
-                meta.pending[t] = snap.metadata.hasPendingWrites;
-                meta.fromCache[t] = snap.metadata.fromCache;
-                if (!meta.loaded[t] || snap.docChanges().length) rebuild(t, snap);
-                meta.loaded[t] = true;
+        onDataCb = cb; onErrorCb = onError; syncAdmin = !!isAdmin; asleep = false;
+        openAll();
+        // the workshop's own record: its name, code and subscription
+        const watchShop = attempt => {
+            shopUnsub = shopRef().onSnapshot({ includeMetadataChanges: true }, d => {
+                if (!onDataCb) return;
+                if (!d.exists && d.metadata.fromCache) return;                  // not known here yet
+                shopDoc = d.exists ? d.data() : null;
+                const off = !!shopDoc && shopDoc.Status === 'suspended';
+                if (off && !asleep) { asleep = true; closeAll(); }              // nothing else can be read until it is opened again
+                else if (!off && asleep) { asleep = false; openAll(); }
+                if (shopDoc && !d.metadata.fromCache) seen();
                 emit();
-            }, err => {
-                if (err && err.code === 'permission-denied' && attempt < 6) {
-                    setTimeout(() => { if (gen === syncGen && onDataCb) listen(t, attempt + 1); }, 700 * (attempt + 1));
-                    return;
-                }
-                if (err && err.code === 'permission-denied' && OPTIONAL_TABLES.includes(t)) {
-                    // database rules not published yet for this feature: work without it
-                    meta.loaded[t] = true; meta.denied = (meta.denied || []).concat(t); emit();
-                    return;
-                }
-                if (onError) onError(t, err, errMsg(err));
-            }));
+            }, err => { if (err && err.code === 'permission-denied' && attempt < 6 && onDataCb) setTimeout(() => { if (onDataCb) watchShop(attempt + 1); }, 700 * (attempt + 1)); });
         };
-        TABLES.filter(watched).forEach(t => listen(t, 0));
+        watchShop(0);
     }
-    function stopSync() {
+    /** Once in a while the platform owner's list learns that the workshop is in use. */
+    let seenAt = 0;
+    function seen() {
+        const now = nowMs();
+        if (now - Math.max(seenAt, num(shopDoc.Last_Seen)) < 12 * 3600000) return;
+        seenAt = now;
+        shopRef().update({ Last_Seen: now }).catch(() => { });
+    }
+    /** The audit log is read only when someone opens it. */
+    function watchAudit() {
+        if (!onDataCb || !syncAdmin || asleep || auditOn) return;
+        auditOn = true;
+        listen('Audit', 0, 0, syncGen);
+    }
+    function closeAll() {
         syncGen++;
         unsubs.forEach(u => { try { u(); } catch (e) { } });
-        unsubs = []; onDataCb = null;
-        TABLES.forEach(t => { cache[t] = []; meta.pending[t] = false; meta.fromCache[t] = false; meta.loaded[t] = false; });
-        meta.denied = [];
+        unsubs = []; heard.clear(); dirty.clear(); leftover = false; auditOn = false; clearTimeout(markTimer);
+        TABLES.forEach(t => { rows[t] = new Map(); cache[t] = []; });
+        ['pending', 'fromCache', 'loaded'].forEach(k => { meta[k] = {}; });
+    }
+    function stopSync() {
+        closeAll();
+        if (shopUnsub) { try { shopUnsub(); } catch (e) { } shopUnsub = null; }
+        onDataCb = null; onErrorCb = null; shopDoc = null;
     }
 
     // ------------------------------------------------------------------ write batch
     class Batch {
         /** t: time of the operation (an administrator may record an earlier day); now: when it was typed. */
         constructor(ctx, day) {
-            this.b = db.batch(); this.n = 0; this.ctx = ctx; this.now = nowIso();
+            this.b = db.batch(); this.n = 0; this.refs = []; this.ctx = ctx; this.now = nowIso();
             this.day = day || todayKey();
             const d = new Date();
             this.t = this.day === todayKey() ? this.now : new Date(this.day + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds())).toISOString();
         }
-        ref(col, id) { return id === undefined ? db.collection(col).doc() : db.collection(col).doc(docId(id)); }
-        set(col, id, obj, merge = true) { this.b.set(this.ref(col, id), obj, merge ? { merge: true } : {}); this.n++; }
-        add(col, obj) { const r = this.ref(col); this.b.set(r, obj); this.n++; return r.id; }
-        inc(col, id, field, delta, base) { this.set(col, id, Object.assign({}, base || {}, { [field]: FV.increment(num(delta)) })); }
+        _put(t, id, obj, opts) { this.b.set(docAt(t, id), stamped(Object.assign({}, obj)), opts); this.refs.push([t, id]); this.n++; return id; }
+        set(t, id, obj, merge = true) { this._put(t, docId(id), obj, merge ? { merge: true } : {}); }
+        add(t, obj) { return this._put(t, autoId(), obj, {}); }
+        inc(t, id, field, delta, base) { this.set(t, id, Object.assign({}, base || {}, { [field]: FV.increment(num(delta)) })); }
         /** Who and where; an operation written under an earlier day also keeps when it was typed. */
         stamp(o) { return Object.assign(o, { User: this.ctx.user, Store: this.ctx.store }, this.t === this.now ? {} : { Entered: this.now }); }
         /** Cash drawer of a store (each branch has its own drawer). */
@@ -295,9 +529,11 @@
         }
         /** Commit. Resolves true when the write is only stored on this device (offline), false when the server confirmed it. */
         async commit() {
-            const p = this.b.commit();
+            const refs = Array.from(new Map(this.refs.map(r => [r.join('/'), r])).values()), p = this.b.commit();
             let answered = false;
-            p.catch(e => { if (answered && Server.onLateError) Server.onLateError(errMsg(e)); });
+            openWrites++;
+            p.catch(e => { if (answered && Server.onLateError) Server.onLateError(errMsg(e)); touch(refs); }).then(() => { openWrites--; emit(); });
+            await touch(refs).catch(() => { });
             const r = await Promise.race([p.then(() => 'ok'), sleep(online() ? 8000 : 60).then(() => 'queued')]);
             answered = true;
             return r === 'queued';
@@ -339,6 +575,11 @@
         return { added, duplicates };
     }
     const cashKey = store => (!store || store === MAIN_STORE) ? 'Shop_Cash' : 'Shop_Cash|' + store;
+    /** The plan may limit the number of working accounts. */
+    function usersFull() {
+        const max = num((shopDoc || {}).Max_Users);
+        return max && cache.Users.filter(u => u.Active !== false).length >= max ? fail('باقة الورشة تسمح بـ ' + max + ' مستخدم. أوقف حساباً غير مستخدم أو كبّر الباقة من «الاشتراك»') : null;
+    }
     const isAdminOnly = (c) => (c.isAdmin ? null : fail('هذه العملية للمديرين فقط'));
     /** The checked record of a product as typed by the user: { code, rec }, or a failure. */
     function productRec(d, t, items) {
@@ -2266,9 +2507,12 @@
             const username = String(d.username || '').trim();
             if (!username) return fail('اسم المستخدم مطلوب');
             if (String(d.password || '').length < 6) return fail('كلمة المرور 6 أحرف على الأقل');
+            if (username.length > 40) return fail('اسم المستخدم طويل');
             if (find('Users', u => String(u.Username_Key || u.Username || '').toLowerCase() === username.toLowerCase())) return fail('اسم المستخدم مسجل بالفعل');
+            const full = usersFull(); if (full) return full;
+            if (!online()) return fail('إضافة مستخدم تحتاج اتصالاً بالإنترنت');
             const sa = await secondaryAuth('user-admin');
-            const cred = await sa.createUserWithEmailAndPassword(emailFor(username), d.password);
+            const cred = await sa.createUserWithEmailAndPassword(emailFor(shop, username), d.password);
             const uid = cred.user.uid;
             await sa.signOut();
             const urec = { Username: username, Username_Key: username.toLowerCase(), Role: d.role === 'admin' ? 'admin' : 'worker', Store: d.store || MAIN_STORE, Active: true, Created: B.t };
@@ -2282,6 +2526,7 @@
             if (!u) return fail('المستخدم غير موجود');
             const self = u._id === c.uid;
             if (self && (d.active === false || d.role !== 'admin')) return fail('لا يمكنك إيقاف حسابك أو إلغاء صلاحية المدير عن نفسك');
+            if (u.Active === false && d.active !== false) { const full = usersFull(); if (full) return full; }
             if (d.password) {
                 if (!self) return fail('لا يمكن تغيير كلمة مرور مستخدم آخر من هنا. يغيّرها المستخدم بنفسه من قائمته، أو أوقف الحساب وأنشئ حساباً جديداً');
                 await auth.currentUser.updatePassword(d.password);
@@ -2309,26 +2554,26 @@
     /** Give a document the next number of its series (transaction: gap-free, safe across devices). */
     async function assignNumber(table, id) {
         const cfg = NUMBERED[table];
-        const ref = db.collection(table).doc(docId(id));
+        const ref = docAt(table, docId(id));
         return db.runTransaction(async tx => {
             const doc = await tx.get(ref);
             if (!doc.exists) return '';
             const r = doc.data();
             if (r.Doc_No) return r.Doc_No;
             const year = String(r.Date || nowIso()).slice(0, 4), prefix = cfg.prefixOf ? cfg.prefixOf(r) : cfg.prefix;
-            const cref = db.collection('Counters').doc(prefix + '-' + year);
+            const cref = docAt('Counters', prefix + '-' + year);
             const c = await tx.get(cref);
             const next = (c.exists ? num(c.data().Last) : 0) + 1;
             const no = prefix + '-' + year + '-' + String(next).padStart(5, '0');
-            tx.set(cref, { Series: prefix, Year: year, Last: next });
-            tx.update(ref, { Doc_No: no });
+            tx.set(cref, stamped({ Series: prefix, Year: year, Last: next }));
+            tx.update(ref, stamped({ Doc_No: no }));
             return no;
         });
     }
     let numbering = false;
     /** Number documents saved offline (or before numbering existed), oldest first. */
     async function numberPending() {
-        if (numbering || !online() || !auth || !auth.currentUser) return;
+        if (numbering || !online() || !auth || !auth.currentUser || !onDataCb || subNow().locked) return;
         numbering = true;
         try {
             for (const table of Object.keys(NUMBERED)) {
@@ -2340,11 +2585,15 @@
         finally { numbering = false; }
     }
 
+    /** Settings the platform owner's list shows too. */
+    const SHOP_FIELD = { shop_name: 'Name', shop_phone: 'Phone' };
     async function call(action, data, ctx) {
         init();
         const fn = ACTIONS[action];
         if (!fn) return fail('عملية غير معروفة: ' + action);
-        if (!auth.currentUser) return fail('انتهت الجلسة، سجّل الدخول مرة أخرى');
+        if (!auth.currentUser || !shop) return fail('انتهت الجلسة، سجّل الدخول مرة أخرى');
+        const sub = subNow();
+        if (sub.locked && action !== 'changePassword') return Object.assign(fail(sub.state === 'suspended' ? 'حساب الورشة موقوف: كلّم الدعم' : 'الاشتراك انتهى: جدّده لتسجيل عمليات جديدة. بياناتك محفوظة وتقدر تشوفها وتطبعها'), { locked: true });
         const day = String((data && data.opDate) || '').slice(0, 10) || todayKey();
         if (day !== todayKey()) {
             if (!DATED_ACTIONS.includes(action)) return fail('هذه العملية تُسجَّل بتاريخ اليوم فقط');
@@ -2361,6 +2610,7 @@
             if (res.success === false) return res;
             let queued = false;
             if (B.n) { if (!B.noAudit) B.audit(action, data); queued = await B.commit(); }
+            if (action === 'setConfig' && SHOP_FIELD[data.key] && shopDoc) shopRef().update({ [SHOP_FIELD[data.key]]: String(data.value || '').slice(0, 120) }).catch(() => { });
             const nb = NUMBER_AFTER[action];
             if (nb && !queued && res[nb.res]) { try { res.docNo = await assignNumber(nb.table, res[nb.res]); } catch (e) { /* numbered later */ } }
             return Object.assign(res, { success: true, queued });
@@ -2373,20 +2623,21 @@
     function exportData() {
         const tables = {};
         TABLES.forEach(t => { tables[t] = cache[t].map(r => Object.assign({ _id: r._id }, r)); });
-        return { app: 'workshop-erp', format: 1, exported: nowIso(), projectId: (window.FIREBASE_CONFIG || {}).projectId, tables };
+        return { app: 'workshop-erp', format: 1, exported: nowIso(), projectId: (window.FIREBASE_CONFIG || {}).projectId, shop, tables };
     }
     async function restoreData(obj, ctx) {
         if (!ctx.isAdmin) return fail('هذه العملية للمديرين فقط');
         if (!obj || !obj.tables) return fail('ملف النسخة غير صالح');
+        if (subNow().locked) return fail('الاشتراك انتهى: جدّده قبل الاستعادة');
         let count = 0, batch = db.batch(), n = 0;
         try {
             for (const t of Object.keys(obj.tables)) {
-                if (!TABLES.includes(t) || NO_RESTORE.includes(t)) continue;
+                if (!(TABLES.includes(t) || t === 'Attachments') || NO_RESTORE.includes(t)) continue;
                 for (const r of obj.tables[t] || []) {
                     if (!r || typeof r !== 'object') continue;
                     if (t === 'Config' && r.Key === 'approval_email') continue;     // that account belongs to the other database
-                    const rec = Object.assign({}, r); const id = rec._id; delete rec._id;
-                    batch.set(id ? db.collection(t).doc(String(id)) : db.collection(t).doc(), rec);
+                    const rec = Object.assign({}, r); const id = rec._id; delete rec._id; delete rec.U_;
+                    batch.set(docAt(t, id ? String(id) : autoId()), stamped(rec));
                     n++; count++;
                     if (n >= 400) { await batch.commit(); batch = db.batch(); n = 0; }
                 }
@@ -2394,9 +2645,10 @@
             // number series go on after the restored documents (a new database starts its counters from zero)
             const last = {};
             Object.keys(NUMBERED).forEach(t => (obj.tables[t] || []).forEach(r => { const m = /^([A-Z]+-\d{4})-(\d+)$/.exec(String((r && r.Doc_No) || '')); if (m) last[m[1]] = Math.max(last[m[1]] || 0, Number(m[2])); }));
-            Object.keys(last).forEach(k => { if (!cache.Counters.some(c => c.Series + '-' + c.Year === k && num(c.Last) >= last[k])) batch.set(db.collection('Counters').doc(k), { Series: k.slice(0, -5), Year: k.slice(-4), Last: last[k] }); });
-            batch.set(db.collection('Audit').doc(), { Time: nowIso(), User: ctx.user, Store: ctx.store, Action: 'restore', Details: 'استعادة ' + count + ' سجل من نسخة ' + (obj.exported || '') });
+            Object.keys(last).forEach(k => { if (!cache.Counters.some(c => c.Series + '-' + c.Year === k && num(c.Last) >= last[k])) batch.set(docAt('Counters', k), stamped({ Series: k.slice(0, -5), Year: k.slice(-4), Last: last[k] })); });
+            batch.set(docAt('Audit', autoId()), stamped({ Time: nowIso(), User: ctx.user, Store: ctx.store, Action: 'restore', Details: 'استعادة ' + count + ' سجل من نسخة ' + (obj.exported || '') }));
             await batch.commit();
+            if (!window.LOCAL_MODE) { closeAll(); U.memDel('sync'); openAll(); }        // many records at once: read them all again
             return { success: true, count };
         } catch (e) { return fail(errMsg(e)); }
     }
@@ -2405,16 +2657,18 @@
     async function listAttachments(refId) {
         init();
         try {
-            const snap = await db.collection('Attachments').where('Ref_ID', '==', String(refId)).get();
+            const snap = await inShop('Attachments').where('Ref_ID', '==', String(refId)).get();
             return snap.docs.map(d => Object.assign({ _id: d.id }, d.data())).sort((a, b) => String(a.Date).localeCompare(String(b.Date)));
         } catch (e) { return []; }
     }
 
     window.Server = {
         MAIN_STORE, TABLES, PERM_DEFAULTS, BANK_TYPES,
-        init, onAuth, login, logout, currentSession, needsSetup, setupAdmin,
-        startSync, stopSync, call, exportData, restoreData, errMsg, emailFor, listAttachments,
+        init, onAuth, login, signUp, logout, unsentNow, resume, currentSession, platform, checkClock,
+        startSync, stopSync, watchAudit, call, exportData, restoreData, repairSeed, requestRenewal, billing, errMsg, listAttachments,
         onLateError: null,
+        get shop() { return shop; },
+        get now() { return nowMs(); },
         get ready() { return !!app; }
     };
 })();

@@ -294,18 +294,16 @@
         // Alerts bell
         // =================================================================
         alertsOpen: false,
-        alertSeen: U.parseJSON(localStorage.getItem('wsh_alerts_seen'), []) || [],
-        deniedTables: [],
+        alertSeen: U.parseJSON(U.memGet('alerts_seen'), []) || [],
         get alerts() {
             if (!this.isAdmin) return [];
-            const key = [this.dataVersion, this.deniedTables.join(','), U.today(), this.dailyReportDue, this.offlinePending.length, this.backupDue].join('|');
+            const key = [this.dataVersion, U.today(), this.dailyReportDue, this.offlinePending.length, this.backupDue].join('|');
             return cached('alerts', key, () => this.buildAlerts());
         },
         buildAlerts() {
             const out = [];
             const A = (id, icon, level, title, text, go, date) => out.push({ id, icon, level, title, text, go, date: date || '' });
             const today = U.today();
-            if (this.deniedTables.length) A('rules:' + this.deniedTables.length, 'fa-shield-halved', 'danger', 'قواعد قاعدة البيانات تحتاج تحديثاً', 'انشر ملف firestore.rules الجديد من Firebase Console › Firestore › Rules لتعمل الخصائص الجديدة (' + this.deniedTables.join('، ') + ')', null, '');
             if (!this.feat('alerts')) return out;
             const days = Math.max(1, U.num(this.fo('alerts', 'days')));
             const since = U.addDays(today, -days);
@@ -348,10 +346,10 @@
         alertIsNew(a) { return !this.alertSeen.includes(a.id); },
         markAlertsRead() {
             this.alertSeen = U.uniq(this.alertSeen.concat(this.alerts.map(a => a.id))).slice(-600);
-            localStorage.setItem('wsh_alerts_seen', JSON.stringify(this.alertSeen));
+            U.memSet('alerts_seen', JSON.stringify(this.alertSeen));
         },
         openAlert(a) {
-            if (!this.alertSeen.includes(a.id)) { this.alertSeen = this.alertSeen.concat(a.id).slice(-600); localStorage.setItem('wsh_alerts_seen', JSON.stringify(this.alertSeen)); }
+            if (!this.alertSeen.includes(a.id)) { this.alertSeen = this.alertSeen.concat(a.id).slice(-600); U.memSet('alerts_seen', JSON.stringify(this.alertSeen)); }
             this.alertsOpen = false;
             if (a.go) a.go();
         },
@@ -472,11 +470,11 @@
         // =================================================================
         // Offline queue (operations saved on this device until uploaded)
         // =================================================================
-        offlineLog: U.parseJSON(localStorage.getItem('wsh_offline_log'), []) || [],
+        offlineLog: U.parseJSON(U.memGet('offline_log'), []) || [],
         logOffline(action, res) {
             const e = { id: U.uid(), action, label: this.auditLabel(action), ref: res.docNo || res.invoiceId || res.id || '', time: new Date().toISOString(), synced: false };
             this.offlineLog = this.offlineLog.concat(e).slice(-200);
-            localStorage.setItem('wsh_offline_log', JSON.stringify(this.offlineLog));
+            U.memSet('offline_log', JSON.stringify(this.offlineLog));
         },
         get offlinePending() { return this.offlineLog.filter(e => !e.synced); },
         markOfflineSynced() {
@@ -484,10 +482,10 @@
             if (!n) return;
             const t = new Date().toISOString();
             this.offlineLog = this.offlineLog.map(e => (e.synced ? e : Object.assign({}, e, { synced: true, syncedAt: t })));
-            localStorage.setItem('wsh_offline_log', JSON.stringify(this.offlineLog));
+            U.memSet('offline_log', JSON.stringify(this.offlineLog));
             if (this.feat('offline')) this.showToast('تم رفع ' + n + ' عملية محفوظة على الجهاز إلى الخادم');
         },
-        clearOfflineLog() { this.offlineLog = this.offlinePending; localStorage.setItem('wsh_offline_log', JSON.stringify(this.offlineLog)); },
+        clearOfflineLog() { this.offlineLog = this.offlinePending; U.memSet('offline_log', JSON.stringify(this.offlineLog)); },
 
         // =================================================================
         // Automatic daily backups (this device)
@@ -496,27 +494,27 @@
         async loadLocalBackups() {
             try {
                 const all = await idbRun('readonly', s => s.getAll());
-                this.bk.list = (all || []).map(x => ({ id: x.id, created: x.created, count: x.count, size: x.size })).sort((a, b) => b.id.localeCompare(a.id));
+                this.bk.list = (all || []).filter(x => x.shop === this.user.shop).map(x => ({ id: x.id, day: x.day, created: x.created, count: x.count, size: x.size })).sort((a, b) => b.day.localeCompare(a.day));
             } catch (e) { this.bk.list = []; }
             this.bk.loaded = true;
         },
         async runAutoBackup(force) {
             if (!this.isAdmin || !this.feat('auto_backup') || this.loadingData || this.bk.running || !window.indexedDB) return;
-            const id = U.today();
-            if (!force && localStorage.getItem('wsh_auto_bk_day') === id) return;
+            const day = U.today(), shop = this.user.shop, id = shop + '_' + day;
+            if (!force && U.memGet('auto_bk_day') === day) return;
             this.bk.running = true;
             try {
                 const dump = Server.exportData();
                 const count = Object.values(dump.tables).reduce((t, r) => t + r.length, 0);
                 if (!count) return;
                 const str = JSON.stringify(dump);
-                await idbRun('readwrite', s => s.put({ id, created: new Date().toISOString(), count, size: str.length, data: str }));
+                await idbRun('readwrite', s => s.put({ id, shop, day, created: new Date().toISOString(), count, size: str.length, data: str }));
                 const keep = Math.max(1, U.num(this.fo('auto_backup', 'keep')) || 7);
                 const all = await idbRun('readonly', s => s.getAllKeys());
-                const old = (all || []).sort().reverse().slice(keep);
+                const old = (all || []).filter(k => k.startsWith(shop + '_')).sort().reverse().slice(keep);
                 if (old.length) await idbRun('readwrite', s => old.forEach(k => s.delete(k)));
-                localStorage.setItem('wsh_auto_bk_day', id);
-                if (this.fo('auto_backup', 'download')) this.downloadText(str, 'workshop-auto-' + id + '.json');
+                U.memSet('auto_bk_day', day);
+                if (this.fo('auto_backup', 'download')) this.downloadText(str, 'workshop-auto-' + day + '.json');
                 await this.loadLocalBackups();
                 if (force) this.showToast('تم حفظ نسخة اليوم على هذا الجهاز (' + count + ' سجل)');
             } catch (e) { if (force) this.showToast('تعذر حفظ النسخة: ' + (e.message || e), 'error'); }
@@ -529,17 +527,17 @@
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(a.href), 2000);
             this.lastBackup = new Date().toISOString();
-            localStorage.setItem('wsh_last_backup', this.lastBackup);
+            U.memSet('last_backup', this.lastBackup);
         },
         async downloadLocalBackup(id) {
             const x = await idbRun('readonly', s => s.get(id));
-            if (x && x.data) this.downloadText(x.data, 'workshop-backup-' + id + '.json');
+            if (x && x.data) this.downloadText(x.data, 'workshop-backup-' + x.day + '.json');
         },
         async restoreLocalBackup(id) {
             const x = await idbRun('readonly', s => s.get(id));
             const obj = x && U.parseJSON(x.data, null);
             if (!obj || !obj.tables) return this.showToast('النسخة غير صالحة', 'error');
-            this.showConfirm('استعادة نسخة ' + U.date(id) + ' (' + x.count + ' سجل)؟ السجلات الحالية بنفس المعرّف ستُستبدل.', async () => {
+            this.showConfirm('استعادة نسخة ' + U.date(x.day) + ' (' + x.count + ' سجل)؟ السجلات الحالية بنفس المعرّف ستُستبدل.', async () => {
                 this.loadingCount++; this.loading = true;
                 const res = await Server.restoreData(obj, this.apiCtx);
                 this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
@@ -550,7 +548,7 @@
         // =================================================================
         // Daily WhatsApp report
         // =================================================================
-        drSent: localStorage.getItem('wsh_dr_sent') || '',
+        drSent: U.memGet('dr_sent') || '',
         get dailyReportDue() {
             const now = new Date();
             return this.isAdmin && this.drSent !== U.today() && now.getHours() >= U.num(this.fo('daily_report', 'hour'));
@@ -599,7 +597,7 @@
             if (!phone) { this.showToast('أدخل رقم واتساب المالك في إعدادات «التقرير اليومي»', 'error'); return this.openApp('settings', 'settings.features'); }
             window.open(this.waLink(phone, this.dailyReportText()), '_blank');
             this.drSent = U.today();
-            localStorage.setItem('wsh_dr_sent', this.drSent);
+            U.memSet('dr_sent', this.drSent);
         },
 
         // =================================================================
@@ -609,7 +607,7 @@
             const b = String(this.fo('tracking', 'base_url') || '').trim() || (location.origin + location.pathname.replace(/[^/]*$/, ''));
             return b.replace(/\/*$/, '/');
         },
-        get catalogUrl() { return this.publicBase + 'catalog.html'; },
+        get catalogUrl() { return this.publicBase + 'catalog.html?s=' + this.user.shop; },
         /** Categories and products the administrator keeps out of the public catalog. */
         get catalogHidden() {
             const h = this.cfg('catalog_hidden', {}) || {};
@@ -643,7 +641,7 @@
             let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
             return s.length + ':' + h;
         },
-        catalogAt: localStorage.getItem('wsh_catalog_at') || '',
+        catalogAt: U.memGet('catalog_at') || '',
         async publishCatalog(silent) {
             const items = this.catalogItems, sig = this.catalogSig;
             if (!items.length) { if (!silent) this.showToast('لا توجد منتجات بأسعار للنشر', 'warning'); return; }
@@ -654,7 +652,7 @@
             if (res && res.success) {
                 if (!silent) this.showToast('تم نشر الكتالوج (' + res.count + ' صنف)');
                 this.catalogAt = new Date().toISOString();
-                localStorage.setItem('wsh_catalog_at', this.catalogAt); localStorage.setItem('wsh_catalog_sig', sig);
+                U.memSet('catalog_at', this.catalogAt); U.memSet('catalog_sig', sig);
             } else if (!silent) this.showToast((res && res.error) || 'تعذر النشر', 'error');
         },
         /** Automatic catalog: an administrator's device republishes about a minute after products, prices or stock change. */
@@ -662,7 +660,7 @@
             if (!this.isLoggedIn || !this.isAdmin || !this.isOnline || this.loadingData || this.loading) return;
             if (!this.feat('catalog') || !this.fo('catalog', 'auto')) return;
             const sig = this.catalogSig;
-            if (sig === localStorage.getItem('wsh_catalog_sig')) { this._catPending = null; return; }
+            if (sig === U.memGet('catalog_sig')) { this._catPending = null; return; }
             if (this._catPending !== sig) { this._catPending = sig; this._catSince = Date.now(); return; }
             if (Date.now() - this._catSince >= 50000) { this._catPending = null; this.publishCatalog(true); }
         },

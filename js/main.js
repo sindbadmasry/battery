@@ -1,9 +1,9 @@
 /* =====================================================================
    Entry point: composes the mixins into the single Alpine root component.
-   Load order (index.html): util → activity → look → pricing → server → core → engine → domain → ext → wallets → coa → accounting → reports → features → modules → workshop → registry → main → alpine
+   Load order (index.html): util → plans → activity → look → pricing → server → core → account → engine → domain → ext → wallets → coa → accounting → reports → features → modules → workshop → registry → main → alpine
    ===================================================================== */
 function erpApp() {
-    const app = U.compose(window.CoreMixin, window.EngineMixin, window.DomainMixin, window.ExtMixin, window.WalletMixin, window.AccountingMixin, window.ReportsMixin, window.FeaturesMixin, window.ModulesMixin, window.WorkshopMixin, window.RegistryMixin, {
+    const app = U.compose(window.CoreMixin, window.AccountMixin, window.EngineMixin, window.DomainMixin, window.ExtMixin, window.WalletMixin, window.AccountingMixin, window.ReportsMixin, window.FeaturesMixin, window.ModulesMixin, window.WorkshopMixin, window.RegistryMixin, {
         U,
         init() {
             this.actions = this.buildActions();

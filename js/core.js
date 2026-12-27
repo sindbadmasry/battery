@@ -1,6 +1,7 @@
 /* =====================================================================
-   Core: state, embedded server bridge (Firebase), auth, live sync,
+   Core: state, embedded server bridge (Firebase), live data,
    navigation (with browser/Android back support), dialogs, notifications.
+   Signing in and the subscription are in account.js.
    ===================================================================== */
 const APP_VERSION = '1.0.0';
 let fitRuns = 0;
@@ -15,13 +16,10 @@ window.CoreMixin = {
     localMode: !!window.LOCAL_MODE,                          // the database lives on this device (no cloud project yet)
     isOnline: !!window.LOCAL_MODE || navigator.onLine,
     pendingSync: false,     // local writes not yet uploaded (offline)
-    authReady: false,
-    needsSetup: false,
-    setupForm: { shop: '', username: '', password: '', password2: '', cash: '' },
     user: { username: '', role: '' },
-    currentStore: localStorage.getItem('wsh_store') || 'الرئيسي',
-    loginForm: { username: '', password: '' },
+    currentStore: U.memGet('store') || 'الرئيسي',
     data: EMPTY_DATA(),
+    emptyData: EMPTY_DATA,
     dataVersion: 0,
     lastSync: null,
     shopCash: 0,
@@ -147,11 +145,10 @@ window.CoreMixin = {
         this.data = t;
         this.shopCash = this.cashOf(this.currentStore);
         this.pendingSync = ev.pending;
-        const denied = ev.denied || [];
-        if (denied.join() !== (this.deniedTables || []).join()) this.deniedTables = denied;
         this.dataVersion++;
         if (ev.loaded && !ev.offline) this.lastSync = new Date();
         if (this.loadingData && ev.loaded) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
+        this._followAccount(ev);
     },
     /** Cash drawer of a store (the main store keeps the historical Shop_Cash key). */
     cashKey(store) { return (!store || store === 'الرئيسي') ? 'Shop_Cash' : 'Shop_Cash|' + store; },
@@ -162,7 +159,9 @@ window.CoreMixin = {
     startLiveData() {
         this.loadingData = true; this.loadingCount++; this.loading = true;
         let warned = false;
+        if (!this.localMode && this.isOnline) Server.checkClock();
         Server.startSync(this.isAdmin, ev => this.onServerData(ev), (table, err, msg) => {
+            if (table === 'account') return this._kick('هذا الحساب موقوف، راجع المدير');
             if (this.loadingData) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
             if (!warned) { warned = true; this.showToast('تعذر تحميل البيانات: ' + msg, 'error'); }
         });
@@ -170,92 +169,16 @@ window.CoreMixin = {
     /** Data is live; this only refreshes the "last sync" mark (kept for the refresh buttons). */
     fetchData() { if (this.isOnline && !this.pendingSync) this.lastSync = new Date(); },
 
-    // ---------- Auth ----------
+    // ---------- Start ----------
     initCore() {
         this.applyTheme();
-        if (!this.localMode) window.addEventListener('online', () => { this.isOnline = true; this.showToast('عاد الاتصال — تتم المزامنة تلقائياً'); });
+        if (!this.localMode) window.addEventListener('online', () => { this.isOnline = true; Server.checkClock(); this.showToast('عاد الاتصال — تتم المزامنة تلقائياً'); });
         if (!this.localMode) window.addEventListener('offline', () => { this.isOnline = false; this.showToast('أنت الآن في وضع عدم الاتصال — العمليات تُحفظ على الجهاز', 'warning'); });
         window.addEventListener('popstate', (e) => this.onPopState(e));
-        this.$watch('currentStore', v => { localStorage.setItem('wsh_store', v); this.shopCash = this.cashOf(v); });
+        this.$watch('currentStore', v => { U.memSet('store', v); this.shopCash = this.cashOf(v); });
         Server.onLateError = msg => this.showToast('لم تُحفظ عملية على الخادم: ' + msg, 'error');
 
-        // optimistic start with the last session while Firebase restores the login
-        const saved = U.parseJSON(localStorage.getItem('wsh_session'), null);
-        if (saved && saved.username && saved.uid) { this.user = saved; this.isLoggedIn = true; this.restoreFromHash(); }
-        Server.onAuth(async fbUser => {
-            if (!fbUser) {
-                if (this.isLoggedIn) this._endSession();
-                this.authReady = true;
-                this.needsSetup = await Server.needsSetup();
-                return;
-            }
-            let s = null;
-            try { s = await Server.currentSession(); } catch (e) { s = null; }
-            if (s && !s.active) { this.showToast('هذا الحساب موقوف، راجع المدير', 'error'); await Server.logout(); return; }
-            if (!s && !saved) { this.authReady = true; return; } // signing in: login() takes over
-            this._beginSession(s || saved);
-            this.authReady = true;
-        });
-    },
-    _beginSession(u) {
-        const first = !this.isLoggedIn || !this._liveStarted;
-        this.user = { username: u.username, role: u.role, store: u.store, uid: u.uid };
-        localStorage.setItem('wsh_session', JSON.stringify(this.user));
-        if (!localStorage.getItem('wsh_store') && u.store) this.currentStore = u.store;
-        this.isLoggedIn = true;
-        if (first) { this._liveStarted = true; this.startLiveData(); }
-    },
-    _endSession() {
-        Server.stopSync();
-        this._liveStarted = false;
-        localStorage.removeItem('wsh_session');
-        this.isLoggedIn = false;
-        this.user = { username: '', role: '' };
-        this.data = EMPTY_DATA();
-    },
-    _liveStarted: false,
-    async login() {
-        if (!this.loginForm.username || !this.loginForm.password) return this.showToast('أدخل بيانات الدخول كاملة', 'error');
-        this.loadingCount++; this.loading = true;
-        const res = await Server.login(this.loginForm.username, this.loginForm.password);
-        this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
-        if (res && res.success) {
-            this.loginForm.password = '';
-            this._beginSession(res.user);
-            history.replaceState({ nav: U.clone(this.nav) }, '', '#');
-            this.showToast('مرحباً بك في النظام');
-        } else { this.showToast(res && res.error ? res.error : 'بيانات غير صحيحة', 'error'); }
-    },
-    async submitSetup() {
-        const f = this.setupForm;
-        if (!f.username || !f.password) return this.showToast('أدخل اسم المستخدم وكلمة المرور', 'error');
-        if (f.password !== f.password2) return this.showToast('كلمتا المرور غير متطابقتين', 'error');
-        this.loadingCount++; this.loading = true;
-        const res = await Server.setupAdmin(f);
-        this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
-        if (res && res.success) {
-            this.needsSetup = false;
-            this.setupForm = { shop: '', username: '', password: '', password2: '', cash: '' };
-            this._beginSession(res.user);
-            this.showToast('تم إعداد النظام بنجاح — مرحباً بك');
-        } else this.showToast((res && res.error) || 'تعذر إعداد النظام', 'error');
-    },
-    logout() {
-        this.showConfirm('تسجيل الخروج من النظام؟', async () => {
-            await Server.logout();
-            this._endSession();
-            location.hash = '';
-            location.reload();
-        }, false);
-    },
-    pwForm: { current: '', next: '', next2: '' },
-    openPasswordDialog() { this.pwForm = { current: '', next: '', next2: '' }; this.userMenuOpen = false; this.openDialog('password'); },
-    async submitPassword() {
-        const f = this.pwForm;
-        if (f.next !== f.next2) return this.showToast('كلمتا المرور غير متطابقتين', 'error');
-        const res = await this.callApi('changePassword', { current: f.current, next: f.next });
-        if (res && res.success) { this.closeDialog(); this.showToast('تم تغيير كلمة المرور'); }
-        else this.showToast((res && res.error) || 'تعذر تغيير كلمة المرور', 'error');
+        this.initAccount();
     },
 
     // ---------- Navigation ----------

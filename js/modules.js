@@ -425,7 +425,7 @@
         // =================================================================
         /** Public pages read the cloud database: without it there is nothing for the customer to open. */
         get canTrack() { return this.feat('tracking') && !this.localMode; },
-        trackUrl(token) { return token ? this.publicBase + 'track.html?t=' + token : ''; },
+        trackUrl(token) { return token ? this.publicBase + 'track.html?s=' + this.user.shop + '&t=' + token : ''; },
         async ensureTracking(m) {
             if (m.Track_Token) return m.Track_Token;
             const res = await this.callApi('enableTracking', { id: m.ID });
@@ -453,12 +453,12 @@
         // =================================================================
         /** Customer debts settled outside the drawer: cheques received (not bounced) and bank transfers. */
         get custSettlements() {
-            const key = this.dataVersion + '|' + this.isAdmin + '|' + this.deniedTables.length;
+            const key = this.dataVersion + '|' + this.isAdmin;
             if (setCache.v === key) return setCache.list;
             const out = [];
             (this.data.Cheques || []).forEach(q => { if (q.Dir === 'in' && q.Customer && !['مرفوض', 'ملغي'].includes(q.Status)) out.push({ Customer: q.Customer, Amount: U.num(q.Amount), Date: q.Date, label: 'شيك رقم ' + q.Number + (q.Status === 'معلق' ? ' (تحت التحصيل)' : '') }); });
             // administrators see each bank receipt; staff devices (no bank data) use the total kept on the customer
-            if (this.isAdmin && !this.deniedTables.includes('BankTx')) (this.data.BankTx || []).forEach(t => { if (t.Type === 'customer' && t.Customer) out.push({ Customer: t.Customer, Amount: U.num(t.Amount), Date: t.Date, label: 'تحويل بنكي — ' + t.Bank }); });
+            if (this.isAdmin) (this.data.BankTx || []).forEach(t => { if (t.Type === 'customer' && t.Customer) out.push({ Customer: t.Customer, Amount: U.num(t.Amount), Date: t.Date, label: 'تحويل بنكي — ' + t.Bank }); });
             else (this.data.Customers || []).forEach(c => { if (U.num(c.Bank_Paid) > 0) out.push({ Customer: c.Name, Amount: U.num(c.Bank_Paid), Date: '', label: 'تحويلات بنكية' }); });
             setCache = { v: key, list: out };
             return out;

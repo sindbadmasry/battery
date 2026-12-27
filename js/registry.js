@@ -23,7 +23,7 @@ window.APPS = [
     { id: 'hr', name: 'الموظفون', icon: 'fa-id-card', color: '#0E7490', admin: true, feature: 'hr', menus: [{ action: 'hr.employees', label: 'الموظفون' }, { action: 'hr.attendance', label: 'الحضور والانصراف' }, { action: 'hr.tx', label: 'السلف والمكافآت' }, { action: 'hr.payroll', label: 'الرواتب' }] },
     { id: 'accounting', name: 'المحاسبة', icon: 'fa-scale-balanced', color: '#5A6ACF', admin: true, menus: [{ action: 'accounting.overview', label: 'الخزينة' }, { action: 'accounting.moves', label: 'القيود' }, { action: 'accounting.reports', label: 'التقارير المالية' }, { action: 'accounting.aging', label: 'أعمار الديون' }, { action: 'accounting.banks', label: 'البنوك', feature: 'banks' }, { action: 'accounting.cheques', label: 'الشيكات', feature: 'banks' }, { action: 'accounting.assets', label: 'الأصول الثابتة', feature: 'assets' }, { action: 'accounting.budget', label: 'الموازنة', feature: 'budget' }, { action: 'accounting.chart', label: 'دليل الحسابات' }, { action: 'accounting.journal', label: 'حركة النقدية' }, { action: 'accounting.expenses', label: 'المصروفات' }, { action: 'accounting.shifts', label: 'الورديات' }, { action: 'accounting.close', label: 'إقفال السنة', feature: 'year_close' }, { action: 'accounting.reporting', label: 'التقارير', admin: true }] },
     { id: 'reports', name: 'التقارير', icon: 'fa-chart-pie', color: '#B5527F', admin: true, menus: [{ action: 'reports.center', label: 'كل التقارير' }, { action: 'reports.profit', label: 'الأرباح' }, { action: 'reports.products', label: 'تحليل المنتجات' }, { action: 'reports.sellers', label: 'البائعون والعمولات' }] },
-    { id: 'settings', name: 'الإعدادات', icon: 'fa-gear', color: '#6B7280', admin: true, menus: [{ action: 'settings.general', label: 'عام' }, { action: 'settings.features', label: 'الخصائص' }, { action: 'settings.users', label: 'المستخدمون' }, { action: 'settings.audit', label: 'سجل التدقيق' }] }
+    { id: 'settings', name: 'الإعدادات', icon: 'fa-gear', color: '#6B7280', admin: true, menus: [{ action: 'settings.general', label: 'عام' }, { action: 'settings.features', label: 'الخصائص' }, { action: 'settings.users', label: 'المستخدمون' }, { action: 'settings.subscription', label: 'الاشتراك' }, { action: 'settings.audit', label: 'سجل التدقيق' }] }
 ];
 
 window.RegistryMixin = {
@@ -1031,7 +1031,7 @@ window.RegistryMixin = {
             },
             {
                 id: 'settings.audit', app: 'settings', title: 'سجل التدقيق', views: ['list', 'kanban'],
-                records: () => app.data.Audit || [],
+                records: () => { Server.watchAudit(); return app.data.Audit || []; },      // read from the cloud only when this screen is opened
                 searchFields: ['User', 'Action', r => app.auditLabel(r.Action), 'Details', 'Store'],
                 dateField: 'Time',
                 defaultSort: { key: 'Time', dir: 'desc' },
@@ -1047,6 +1047,7 @@ window.RegistryMixin = {
             },
             // ============================================================= v9: optional modules (Settings › Features)
             { id: 'settings.features', app: 'settings', title: 'الخصائص', template: 'features' },
+            { id: 'settings.subscription', app: 'settings', title: 'الاشتراك', template: 'subscription' },
             {
                 id: 'sales.promotions', app: 'sales', title: 'العروض', views: ['list', 'kanban'],
                 records: () => app.data.Promotions || [],

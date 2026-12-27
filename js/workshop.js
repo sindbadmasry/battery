@@ -30,7 +30,7 @@
         clock: Date.now(),
         initWorkshop() {
             setInterval(() => { this.clock = Date.now(); }, 30000);
-            const seen = Number(localStorage.getItem('wsh_local_note') || 0);
+            const seen = Number(U.memGet('local_note') || 0);
             this.localNote = Date.now() - seen > 7 * 86400000;
             this.checkLocalData();
             if (this.localMode && window.LocalDB && LocalDB.volatile) setTimeout(() => this.showToast('المتصفح يمنع حفظ البيانات (وضع التصفح الخفي): افتح البرنامج في نافذة عادية', 'error'), 1500);
@@ -38,7 +38,7 @@
 
         /** Reminder on the home screen that the data lives on this device only (back a week after it is closed). */
         localNote: false,
-        hideLocalNote() { this.localNote = false; localStorage.setItem('wsh_local_note', String(Date.now())); },
+        hideLocalNote() { this.localNote = false; U.memSet('local_note', String(Date.now())); },
         /** Cars in the workshop now, and what is ready to be collected (cars and batteries). */
         get inShop() {
             const cars = this.jobsOf('repair').filter(m => this.maintOpen(m) && this.inBranch(m));
@@ -864,13 +864,18 @@
         importRowText(kind, r) { return kind === 'products' ? [r.Product_Name || Act.makeName(r), r.Stock !== undefined && r.Stock !== '' ? 'مخزون ' + r.Stock : '', r.Selling_Price ? 'بيع ' + r.Selling_Price : ''].filter(Boolean).join(' — ') : kind === 'debts' ? r.Customer + ' — ' + U.money(r.Amount) + (r.Date ? ' — ' + r.Date : '') : [r.Name, r.Phone, r.Address].filter(Boolean).join(' — '); },
 
         // =================================================================
-        // Where the data lives: this device, or a Firebase project of the shop
+        // Where the data lives: this device, or the platform's Firebase project
         // =================================================================
-        cloud: { open: false, text: '', error: '', localData: false, moving: false },
+        cloud: { open: false, text: '', error: '', shops: [], pick: '', moving: false },
         get dbProject() { return (window.FIREBASE_CONFIG && window.FIREBASE_CONFIG.projectId) || ''; },
         get cloudFixed() { return !!(window.LocalDB && LocalDB.fixed); },
-        async checkLocalData() { if (!this.localMode && window.LocalDB) try { this.cloud.localData = await LocalDB.hasData(); } catch (e) { this.cloud.localData = false; } },
-        connectCloud() {
+        /** Workshops recorded on this device before it was connected, not moved yet. */
+        async checkLocalData() {
+            if (this.localMode || !window.LocalDB) return;
+            try { this.cloud.shops = (await LocalDB.shops()).filter(s => s.count && !localStorage.getItem('wsh_moved_' + s.code)).sort((a, b) => b.count - a.count); } catch (e) { this.cloud.shops = []; }
+            this.cloud.pick = (this.cloud.shops[0] || {}).code || '';
+        },
+        async connectCloud() {
             const cfg = LocalDB.parseConfig(this.cloud.text);
             if (!cfg) { this.cloud.error = 'النص غير مكتمل: انسخ كود الإعداد كاملاً من Firebase (فيه apiKey و projectId).'; return; }
             this.cloud.error = '';
@@ -880,7 +885,7 @@
                 LocalDB.setConfig(cfg);
                 location.hash = ''; location.reload();
             };
-            if (this.needsSetup) return go();          // nothing on this device yet: nothing to warn about
+            if (!this.isLoggedIn && !(await LocalDB.shops()).length) return go();          // nothing on this device yet: nothing to warn about
             this.showConfirm('ربط هذا الجهاز بمشروع Firebase «' + cfg.projectId + '»؟ بيانات الجهاز الحالية تبقى محفوظة عليه، ويمكنك نقلها للسحابة بعد الدخول.', go, false);
         },
         disconnectCloud() {
@@ -892,11 +897,12 @@
             });
         },
         async moveToCloud() {
-            const dump = await LocalDB.exportData();
-            this.showConfirm('نقل ' + dump.count + ' سجل من هذا الجهاز إلى المشروع السحابي؟ السجلات بنفس الرقم تُستبدل. المستخدمون لا يُنقلون: أضفهم من الإعدادات.', async () => {
+            const from = this.cloud.pick, dump = await LocalDB.exportData(from);
+            this.showConfirm('نقل ' + dump.count + ' سجل من هذا الجهاز إلى حساب «' + this.shopName + '» على السحابة؟ السجلات بنفس الرقم تُستبدل. المستخدمون لا يُنقلون: أضفهم من الإعدادات.', async () => {
                 this.cloud.moving = true; this.loadingCount++; this.loading = true;
                 const res = await Server.restoreData(dump, this.apiCtx);
                 this.cloud.moving = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
+                if (res && res.success) { localStorage.setItem('wsh_moved_' + from, U.today()); this.checkLocalData(); }
                 this.showToast(res && res.success ? 'تم نقل ' + res.count + ' سجل إلى السحابة' : (res && res.error) || 'تعذر النقل', res && res.success ? 'success' : 'error');
             }, false);
         }

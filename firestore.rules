@@ -1,150 +1,194 @@
 rules_version = '2';
 
-// 2M ERP — Firestore security rules.
+// الورشة — Firestore security rules: many workshops in one database, each sees only its own.
 // Publish them from Firebase console > Firestore Database > Rules
-// (or `firebase deploy --only firestore:rules`).
+// (or `firebase deploy --only firestore:rules`), then open admin.html at once: the first
+// account created there becomes the platform owner, and nobody can register before that.
+//
+//   Platform/settings                    trial days, plans and prices, support phone
+//   Platform/setup, PlatformAdmins/{uid} who runs the platform (admin.html)
+//   SubRequests/{code}                   a workshop asks to renew its subscription
+//   SubPayments/{id}, ShopNotes/{code}   the platform owner's own books
+//   Shops/{code}                         a workshop: name, phone, subscription
+//     Users/{uid}                        its staff (no passwords: Firebase Auth keeps them)
+//     Records/{table~id}                 its tables, read by all its staff
+//     Private/{table~id}                 the tables of its administrators: salaries, banks, settlements...
+//     Audit, Attachments, Billing        its log, pictures of documents, payments of the subscription
+//     Track/{token}, Catalog/{id}        what its customers open by a link
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------------------------------------------------------------- who is asking
     function signedIn() { return request.auth != null; }
-    function userDoc() { return /databases/$(database)/documents/Users/$(request.auth.uid); }
-    function active() { return signedIn() && exists(userDoc()) && get(userDoc()).data.Active == true; }
-    function admin() { return active() && get(userDoc()).data.Role == 'admin'; }
-    function setupDone() { return exists(/databases/$(database)/documents/meta/setup); }
+    function platformAdmin() { return signedIn() && exists(/databases/$(database)/documents/PlatformAdmins/$(request.auth.uid)); }
 
-    // Public flag: has the first administrator been created?
-    match /meta/setup {
-      allow read: if true;
-      allow create: if signedIn() && !setupDone()
-                    && getAfter(userDoc()).data.Role == 'admin';
-      allow update, delete: if false;
+    function userPath(shop) { return /databases/$(database)/documents/Shops/$(shop)/Users/$(request.auth.uid); }
+    function shopPath(shop) { return /databases/$(database)/documents/Shops/$(shop); }
+    // a working account of this workshop, and one of its administrators
+    function staff(shop) { return signedIn() && exists(userPath(shop)) && get(userPath(shop)).data.Active == true; }
+    function boss(shop) { return staff(shop) && get(userPath(shop)).data.Role == 'admin'; }
+
+    // ---------------------------------------------------------------- the subscription
+    function day() { return 86400000; }
+    // stopped by the platform owner: nothing can be read
+    function running(shop) { return get(shopPath(shop)).data.Status != 'suspended'; }
+    // The program stops recording three days after the last paid day. The database goes on accepting for a month,
+    // so that what was recorded in time on a device without a connection is not lost when it comes back.
+    function accepts(shop) {
+      let until = get(shopPath(shop)).data.Paid_Until;
+      return until == 0 || request.time.toMillis() < until + 30 * day();
     }
 
-    // Staff accounts (no passwords are stored here: Firebase Auth keeps them).
-    match /Users/{uid} {
-      allow read: if (signedIn() && request.auth.uid == uid) || active();
-      // first run: the first account creates itself as administrator
-      allow create: if (signedIn() && request.auth.uid == uid && !setupDone()
-                        && request.resource.data.Role == 'admin' && request.resource.data.Active == true)
-                    || admin();
-      allow update: if admin();
-      allow delete: if false;
-    }
+    // ---------------------------------------------------------------- what is being written
+    function changed(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    // the time of the last write is the server's: other devices ask for what changed since they last looked
+    function stamped() { return request.resource.data.U_ == request.time; }
+    function text(v, max) { return v is string && v.size() <= max; }
 
-    // Audit trail: append-only, readable by administrators.
-    match /Audit/{id} {
-      allow read: if admin();
-      allow create: if active();
-      allow update, delete: if false;
-    }
+    // ================================================================ the platform
+    function claimed() { return exists(/databases/$(database)/documents/Platform/setup); }
+    // first run of admin.html: one batch writes the owner, the mark that it was done, and the first settings
+    function claiming() { return signedIn() && !claimed() && getAfter(/databases/$(database)/documents/Platform/setup).data.Uid == request.auth.uid; }
 
-    // ---------------------------------------------------------------- business data
-    // Nothing is ever deleted: mistakes are corrected by a reversing entry (void, return, reversal).
-
-    function changes(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
-    // a sequential number is written once, by whoever is online first
-    function numbering() { return changes(['Doc_No']) && !('Doc_No' in resource.data); }
-
-    // Ledgers: appended by staff, changed afterwards only by an administrator (void / reversal).
-    match /{table}/{id} {
-      allow read: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                           'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
-                                  'CustPayments', 'CashAdjustments']);
-      allow create: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                             'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
-                                  'CustPayments', 'CashAdjustments']);
-      allow update: if (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
-                                  'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
-                                  'CustPayments', 'CashAdjustments'])
-                    && (admin() || (active() && numbering()));
-    }
-
-    // Accounting: manual journal entries and extra accounts are kept by administrators.
-    match /{table}/{id} {
-      allow read: if active() && (table in ['JournalEntries', 'Accounts']);
-      allow create: if admin() && (table in ['JournalEntries', 'Accounts']);
-      allow update: if (table in ['JournalEntries', 'Accounts']) && (admin() || (active() && table == 'JournalEntries' && numbering()));
-    }
-
-    // Products: prices and costs by administrators; staff movements change the quantity only.
-    match /Inventory/{id} {
-      allow read: if active();
-      allow create: if admin();
-      allow update: if admin() || (active() && changes(['Stock']));
-    }
-
-    // Wallet accounts (limits, fees): administrators; staff may record a reconciliation.
-    match /WalletAccounts/{id} {
-      allow read: if active();
-      allow create: if admin();
-      allow update: if admin() || (active() && changes(['Name', 'Last_Check', 'Last_Actual']));
-    }
-
-    // Settings and configuration: administrators; staff move the cash drawers only (Shop_Cash, Shop_Cash|<branch>).
-    match /Settings/{id} {
-      allow read: if active();
-      allow create, update: if admin() || (active() && (id == 'Shop_Cash' || id.matches('Shop_Cash%7C.*')));
-    }
-    match /Config/{id} {
-      allow read: if active();
-      allow create, update: if admin();
-    }
-
-    // Number series (written inside a transaction by the app).
-    match /Counters/{id} {
-      allow read: if active();
-      allow create, update: if active();
-    }
-
-    // Working records shared by all staff.
-    match /{table}/{id} {
-      allow read, create, update: if active() && (table in ['Maintenance', 'Customers', 'Installments', 'Suppliers', 'Serials',
-                                                           'Shifts', 'BranchStock', 'ProductExtras', 'Shortages']);
-    }
-
-    // ---------------------------------------------------------------- optional features (v9, Settings › Features)
-
-    // Administrators only: staff files, salaries, purchase orders, banks and fixed assets.
-    match /{table}/{id} {
-      allow read, create, update: if admin() && (table in ['Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets']);
-    }
-
-    // Attendance: each employee checks themself in and out; administrators correct any day.
-    match /Attendance/{id} {
-      allow read: if active();
-      allow create, update: if admin() || (active() && request.resource.data.User == get(userDoc()).data.Username);
-    }
-
-    // Promotions and cheques: read by all staff (point of sale, customer balances), kept by administrators.
-    match /{table}/{id} {
-      allow read: if active() && (table in ['Promotions', 'Cheques']);
-      allow create, update: if admin() && (table in ['Promotions', 'Cheques']);
-    }
-
-    // Coupons: a sale only counts its use.
-    match /Coupons/{id} {
-      allow read: if active();
-      allow create: if admin();
-      allow update: if admin() || (active() && changes(['Used']));
-    }
-
-    // Loyalty points and contract documents: ledgers appended by staff, corrected by administrators.
-    match /{table}/{id} {
-      allow read, create: if active() && (table in ['Loyalty', 'Attachments']);
-      allow update: if admin() && (table in ['Loyalty', 'Attachments']);
-    }
-
-    // Public repair tracking: a customer opens one card by its secret link; nobody can list them.
-    match /Track/{token} {
+    match /Platform/setup {
       allow get: if true;
-      allow list: if false;
-      allow create, update: if active();
+      allow create: if claiming();
+    }
+    match /Platform/settings {
+      allow get: if true;
+      allow create, update: if platformAdmin() || claiming();
+    }
+    match /PlatformAdmins/{uid} {
+      allow get: if signedIn() && request.auth.uid == uid;
+      allow list: if platformAdmin();
+      allow create: if platformAdmin() || (uid == request.auth.uid && claiming());
+      allow delete: if platformAdmin() && uid != request.auth.uid;
+    }
+    match /SubPayments/{id} {
+      allow read, create, update: if platformAdmin();
+    }
+    match /ShopNotes/{shop} {
+      allow read, create, update: if platformAdmin();
+    }
+    match /SubRequests/{shop} {
+      allow read, delete: if platformAdmin();
+      allow get: if boss(shop);
+      allow create, update: if request.resource.data.keys().hasOnly(['Shop', 'Name', 'Phone', 'Plan', 'Plan_Name', 'Months', 'Price', 'Method', 'Ref', 'Note', 'By', 'Created', 'Status'])
+                            && request.resource.data.Shop == shop && request.resource.data.Status == 'new'
+                            && text(request.resource.data.Name, 120) && text(request.resource.data.Note, 300) && text(request.resource.data.Ref, 80)
+                            && boss(shop);
     }
 
-    // Public catalog (prices only, published by an administrator).
-    match /Catalog/{id} {
-      allow read: if true;
-      allow create, update: if admin();
+    // ================================================================ a workshop
+    match /Shops/{shop} {
+      allow get: if staff(shop) || platformAdmin();
+      allow list: if platformAdmin();
+
+      // Registration: the new account opens the workshop whose code is in its own address, with the trial the
+      // platform offers, and is its first administrator (written in the same batch).
+      function registers() {
+        let d = request.resource.data;
+        let offer = get(/databases/$(database)/documents/Platform/settings).data;
+        return signedIn() && offer.Signup == true
+               && request.auth.token.email.matches('.*[.]' + shop + '@.*')
+               && d.keys().hasOnly(['Code', 'Name', 'Owner', 'Owner_Uid', 'Phone', 'Created', 'Status', 'Plan', 'Paid_Until', 'Max_Users', 'Last_Seen'])
+               && d.Owner_Uid == request.auth.uid && d.Status == 'trial' && text(d.Phone, 30) && text(d.Owner, 60) && d.Plan == ''
+               && d.Paid_Until > 0 && d.Paid_Until <= request.time.toMillis() + (offer.Trial_Days + 2) * day()
+               && getAfter(userPath(shop)).data.Role == 'admin';
+      }
+      function proper() {
+        let d = request.resource.data;
+        return shop.matches('[0-9]{6}') && d.Code == shop && text(d.Name, 120) && d.Name.size() > 1
+               && d.Paid_Until is number && d.Status in ['trial', 'active', 'suspended'];
+      }
+      allow create: if proper() && (registers() || platformAdmin());
+      allow update: if proper() && (platformAdmin()
+                    || (staff(shop) && changed(['Last_Seen', 'Version']))
+                    || (boss(shop) && accepts(shop) && changed(['Name', 'Phone', 'City', 'Last_Seen', 'Version'])));
+
+      match /Users/{uid} {
+        function person() {
+          let d = request.resource.data;
+          return stamped() && text(d.Username, 40) && d.Username.size() > 0 && d.Role in ['admin', 'worker'] && d.Active is bool;
+        }
+        allow get: if (signedIn() && request.auth.uid == uid) || (staff(shop) && running(shop)) || platformAdmin();
+        allow list: if (staff(shop) && running(shop)) || platformAdmin();
+        allow create: if person() && ((uid == request.auth.uid && !exists(shopPath(shop)) && getAfter(shopPath(shop)).data.Owner_Uid == uid)
+                                      || (boss(shop) && accepts(shop)) || platformAdmin());
+        allow update: if person() && ((boss(shop) && accepts(shop)) || platformAdmin());
+      }
+
+      // ---------------- business data
+      // Nothing is ever deleted: mistakes are corrected by a reversing entry (void, return, reversal, cancel).
+      // A record's document is called "table~id".
+      match /Records/{id} {
+        function table() { return id.split('~')[0]; }
+        // records of the daily work, corrected by whoever works on them
+        function shared() {
+          return table() in ['Maintenance', 'Customers', 'Vehicles', 'Installments', 'Suppliers', 'Serials', 'Shifts', 'BranchStock', 'ProductExtras', 'Shortages', 'Counters'];
+        }
+        // money and goods: added by the staff, changed afterwards only by an administrator (void, cancel)
+        function ledger() {
+          return table() in ['Sales', 'Returns', 'Purchases', 'PurchaseReturns', 'Expenses', 'Wallets', 'InstPayments', 'SupplierPayments', 'CustPayments',
+                             'ScrapIn', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'CashAdjustments', 'Loyalty'];
+        }
+        // kept by administrators; the staff only move what their work moves
+        function kept() {
+          return table() in ['Inventory', 'Settings', 'Config', 'WalletAccounts', 'Accounts', 'JournalEntries', 'Promotions', 'Coupons', 'Cheques', 'CustDebts', 'Attendance'];
+        }
+        // the cash drawers: Settings~Shop_Cash and one for each branch
+        function drawer() { return id == 'Settings~Shop_Cash' || id.matches('Settings~Shop_Cash%7C.*'); }
+        // each one checks himself in and out
+        function ownAttendance() { return table() == 'Attendance' && request.resource.data.User == get(userPath(shop)).data.Username; }
+        // a sequential number is written once, by whoever is online first
+        function numbering() { return changed(['Doc_No', 'U_']) && !('Doc_No' in resource.data); }
+        function moves() {
+          return (table() == 'Inventory' && (changed(['Stock', 'U_']) || (resource.data.Kind == 'scrap' && changed(['Stock', 'Cost_Price', 'Last_Cost', 'U_']))))
+                 || (table() == 'WalletAccounts' && changed(['Name', 'Last_Check', 'Last_Actual', 'U_']))
+                 || (table() == 'Coupons' && changed(['Used', 'U_']))
+                 || (table() == 'JournalEntries' && numbering());
+        }
+
+        allow read: if staff(shop) && running(shop);
+        allow create: if stamped() && staff(shop) && accepts(shop)
+                      && (shared() || ledger() || drawer() || ownAttendance() || (kept() && boss(shop)));
+        allow update: if stamped() && staff(shop) && accepts(shop)
+                      && (shared() || drawer() || (ledger() && numbering()) || moves() || ownAttendance() || ((ledger() || kept()) && boss(shop)));
+      }
+
+      match /Private/{id} {
+        allow read: if boss(shop) && running(shop);
+        allow create, update: if stamped() && boss(shop) && accepts(shop)
+                              && id.split('~')[0] in ['Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets', 'Settlements'];
+      }
+
+      // Audit trail: append-only, readable by administrators.
+      match /Audit/{id} {
+        allow read: if boss(shop) && running(shop);
+        allow create: if stamped() && staff(shop) && accepts(shop);
+      }
+      match /Attachments/{id} {
+        allow read: if staff(shop) && running(shop);
+        allow create: if staff(shop) && accepts(shop);
+        allow update: if boss(shop) && accepts(shop);
+      }
+      // Payments of the subscription, written by the platform owner.
+      match /Billing/{id} {
+        allow read: if boss(shop) || platformAdmin();
+        allow create, update: if platformAdmin();
+      }
+
+      // ---------------- opened by the workshop's customers
+      // an order by its secret link: nobody can list them
+      match /Track/{token} {
+        allow get: if true;
+        allow create, update: if staff(shop) && accepts(shop);
+      }
+      // prices published by an administrator
+      match /Catalog/{id} {
+        allow get: if true;
+        allow create, update: if boss(shop) && accepts(shop);
+      }
     }
   }
 }

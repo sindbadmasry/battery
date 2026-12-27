@@ -147,8 +147,8 @@
             if (this.feat('perms') && f.role !== 'admin') payload.perms = U.clone(f.perms);
             const res = await this.callApi(action, payload);
             if (res && res.success) {
-                this.closeDialog();
-                this.showToast(f._editing ? 'تم تحديث المستخدم' : 'تمت إضافة المستخدم — يمكنه الدخول الآن باسم ' + f.username);
+                if (f._editing) { this.closeDialog(); this.showToast('تم تحديث المستخدم'); }
+                else { this.showToast('تمت إضافة المستخدم'); this.openWelcome({ username: f.username, staff: true }); }
             } else this.showToast((res && res.error) || 'تعذر حفظ المستخدم', 'error');
         },
         auditLabel(a) {
@@ -542,7 +542,7 @@
         // =================================================================
         // Backups: download the whole database as a JSON file / restore it
         // =================================================================
-        lastBackup: localStorage.getItem('wsh_last_backup') || '',
+        lastBackup: U.memGet('last_backup') || '',
         downloadBackup() {
             const dump = Server.exportData();
             const blob = new Blob([JSON.stringify(dump)], { type: 'application/json' });
@@ -552,7 +552,7 @@
             document.body.appendChild(a); a.click(); a.remove();
             setTimeout(() => URL.revokeObjectURL(a.href), 2000);
             this.lastBackup = new Date().toISOString();
-            localStorage.setItem('wsh_last_backup', this.lastBackup);
+            U.memSet('last_backup', this.lastBackup);
             const n = Object.values(dump.tables).reduce((t, r) => t + r.length, 0);
             this.showToast('تم تنزيل نسخة احتياطية (' + n + ' سجل)');
         },
@@ -566,7 +566,8 @@
                 const obj = U.parseJSON(reader.result, null);
                 if (!obj || !obj.tables) return this.showToast('ملف النسخة غير صالح', 'error');
                 const n = Object.values(obj.tables).reduce((t, r) => t + (r || []).length, 0);
-                this.showConfirm('استعادة ' + n + ' سجل من نسخة ' + U.datetime(obj.exported) + '؟ السجلات الحالية بنفس المعرّف ستُستبدل.', async () => {
+                const other = obj.shop && obj.shop !== this.user.shop ? ' انتبه: النسخة من ورشة أخرى (كود ' + obj.shop + ').' : '';
+                this.showConfirm('استعادة ' + n + ' سجل من نسخة ' + U.datetime(obj.exported) + '؟ السجلات الحالية بنفس المعرّف ستُستبدل.' + other, async () => {
                     this.loadingCount++; this.loading = true;
                     const res = await Server.restoreData(obj, this.apiCtx);
                     this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;

@@ -17,6 +17,11 @@
             return isNaN(d) ? String(v).slice(0, 10) : U.dayKey(d);
         },
         today() { return U.dayKey(); },
+        /** Small values kept on this device; every workshop that signs in here has its own. */
+        shopNow() { return localStorage.getItem('wsh_shop') || ''; },
+        memGet(k) { return localStorage.getItem('wsh_' + U.shopNow() + '_' + k); },
+        memSet(k, v) { localStorage.setItem('wsh_' + U.shopNow() + '_' + k, v); },
+        memDel(k) { localStorage.removeItem('wsh_' + U.shopNow() + '_' + k); },
         addDays(key, n) { const d = new Date(key + 'T00:00:00'); d.setDate(d.getDate() + n); return U.dayKey(d); },
         weekStart() { const d = new Date(); d.setDate(d.getDate() - d.getDay()); return U.dayKey(d); },
         weekEnd() { return U.addDays(U.weekStart(), 6); },
