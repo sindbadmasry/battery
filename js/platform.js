@@ -36,7 +36,8 @@
     // ---------------- is the Firebase project ready?
     const STEPS = { config: 'إعدادات المشروع', auth: 'تسجيل الدخول', db: 'قاعدة البيانات', rules: 'قواعد الأمان' };
     /** What the project still lacks, asked over plain HTTPS because the SDK reports most of it as "offline".
-        Returns [{ key, title, ok, text, link }]; ok: true | false | null (no clear answer, or it waits for the step before it). */
+        Returns the steps [{ key, title, ok, text, link }]; ok: true | false | null (no clear answer, or it waits for the step before it),
+        and nobody: true when it is certain that no one runs the platform yet. */
     async function checkProject() {
         const c = window.FIREBASE_CONFIG, page = 'https://console.firebase.google.com/project/' + c.projectId + '/';
         const accounts = emulator ? 'http://' + emulator + ':9099/identitytoolkit.googleapis.com/v1/' : 'https://identitytoolkit.googleapis.com/v1/';
@@ -51,7 +52,7 @@
         };
         // an account nobody has, the document every visitor may read, and one that the published rules hide from everybody
         const [a, d, o] = await Promise.all([ask(accounts + 'accounts:signInWithPassword', { email: Sub.emailFor('000000', 'check'), password: 'not-a-password', returnSecureToken: true }), ask(docs + 'Platform/setup'), ask(docs + 'Check/open')]);
-        const has = (x, re) => re.test(x.why + ' ' + x.said), OFF = /SERVICE_DISABLED|has not been used|it is disabled/i, denied = x => x.http === 403 && !x.why, read = x => x.http === 200 || (x.http === 404 && /^Document .*not found/i.test(x.said));
+        const has = (x, re) => re.test(x.why + ' ' + x.said), OFF = /SERVICE_DISABLED|has not been used|it is disabled/i, denied = x => x.http === 403 && !x.why, empty = x => x.http === 404 && /^Document .*not found/i.test(x.said), read = x => x.http === 200 || empty(x);
         const out = [], step = (key, ok, text, link) => out.push({ key, title: STEPS[key], ok, text: ok === true ? '' : text || '', link: /^https/.test(link) ? link : page + link });
         const badKey = [a, d].some(x => has(x, /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i)), blocked = [a, d].some(x => has(x, /REFERRER_BLOCKED|API_KEY_SERVICE_BLOCKED|referer/i));
         const enabled = has(a, /INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD|TOO_MANY_ATTEMPTS/), unset = has(a, /CONFIGURATION_NOT_FOUND/) || has(a, OFF), shut = has(a, /PASSWORD_LOGIN_DISABLED|OPERATION_NOT_ALLOWED/);
@@ -63,7 +64,7 @@
         step('db', there ? true : old || none ? false : null, old ? 'القاعدة بنظام Datastore والبرنامج يحتاج Firestore: اعمل مشروع جديد' : none ? 'اضغط Create database: النوع Standard، والاسم (default)، ومكان قريب من عملائك، وابدأ بـ Production mode' : '', 'firestore');
         step('rules', read(d) && denied(o) ? true : denied(d) || (read(d) && read(o)) ? false : null,
             denied(d) ? 'قواعد البرنامج غير منشورة: انسخها، وافتح الصفحة، وامسح الموجود والصقها، ثم Publish' : read(o) ? 'القواعد الحالية مفتوحة لأي شخص: انسخ قواعد البرنامج والصقها مكانها، ثم Publish' : none ? 'بعد إنشاء قاعدة البيانات' : '', 'firestore/rules');
-        return out;
+        return { steps: out, nobody: empty(d) };
     }
     const blankShop = () => ({ name: '', phone: '', username: 'admin', password: '', plan: '', months: '', days: 14, amount: '', method: '', ref: '' });
     /** Easy to read out, hard to guess: no letters that look alike. */
@@ -99,16 +100,18 @@
                 if (u && done) { await auth.signOut(); this.gateNote = 'هذا الحساب ليس من إدارة المنصة'; }
                 if (!done && await this.lacking()) return;
                 this.gate = done ? 'login' : 'setup';
-            } catch (e) { if (!(await this.lacking())) { this.gate = 'login'; this.gateNote = errText(e); } }
+            } catch (e) {
+                if (await this.lacking()) return;
+                this.gate = this.nobody ? 'setup' : 'login'; this.gateNote = errText(e);         // a weak connection: the right card all the same
+            }
         },
         // ---------------- the Firebase project before the first run
-        steps: [], checking: false, project: (window.FIREBASE_CONFIG || {}).projectId || '',
+        steps: [], nobody: false, checking: false, project: (window.FIREBASE_CONFIG || {}).projectId || '',
         /** Shows what the project still lacks. False when nothing is known to be missing. */
         async lacking() {
             if (this.localMode) return false;
             this.checking = true;
-            this.steps = await checkProject().catch(() => []);
-            this.checking = false;
+            Object.assign(this, await checkProject().catch(() => ({ steps: [], nobody: false })), { checking: false });
             if (!this.steps.some(x => x.ok === false)) return false;
             this.gate = 'check';
             return true;

@@ -1,6 +1,6 @@
 /* Service worker — offline app shell (GitHub Pages, Firebase Hosting or any sub-path: all URLs are relative).
-   - App shell & vendored libs: cache-first (versioned).
-   - index.html / navigations: network-first, fallback to cache (so updates arrive).
+   - Pages and app code: network-first (so updates arrive), the kept copy without a connection.
+   - Fonts, icons, images: cache-first.
    - Firebase (Auth / Firestore) & non-GET requests: never cached here;
      Firestore keeps its own offline copy in IndexedDB. */
 const PREFIX = 'workshop-', CACHE_NAME = PREFIX + 'v1.0.0';
@@ -74,6 +74,8 @@ self.addEventListener('activate', event => {
 const own = () => caches.open(CACHE_NAME);
 const keep = (key, res) => { if (res.ok) { const copy = res.clone(); own().then(c => c.put(key, copy)).catch(() => { }); } return res; };
 const saved = (key, opts) => own().then(c => c.match(key, opts));
+/** From the site, and kept for offline work. The kept copy is used when there is no connection or the site cannot serve the file (a fault, or over its daily limit). */
+const fresh = (key, req, opts) => fetch(req, opts).then(res => (res.status < 400 ? keep(key, res) : saved(key).then(r => r || res)), () => saved(key));
 /** The copy for offline work may have been cleared (by the browser, or by another app on the same address): build it again. */
 const ensureShell = () => saved('./js/main.js', { ignoreSearch: true }).then(hit => hit || own().then(c => c.addAll(APP_SHELL))).catch(() => { });
 
@@ -87,22 +89,15 @@ self.addEventListener('fetch', event => {
     // each page keeps its own copy (the public tracking / catalog / display pages are not the app)
     const page = url.pathname.split('/').pop();
     const key = !page || page === 'index.html' ? './index.html' : './' + page;
-    event.respondWith(
-      fetch(req)
-        .then(res => keep(key, res))
-        .catch(() => saved(key, { ignoreSearch: true }).then(r => r || saved('./index.html')))
-    );
+    event.respondWith(fresh(key, req).then(r => r || saved('./index.html')));
     event.waitUntil(ensureShell());
     return;
   }
 
   // App code (js/css): network first (revalidated, so a new release is picked up at once), cache when offline.
   if (/\.(js|css)$/.test(url.pathname)) {
-    event.respondWith(
-      fetch(req, { cache: 'no-cache' })
-        .then(res => keep(req, res))
-        .catch(() => saved(req, { ignoreSearch: true }))
-    );
+    // one copy of each file whatever its ?v=, so offline work never gets an older one
+    event.respondWith(fresh(url.origin + url.pathname, req, { cache: 'no-cache' }));
     return;
   }
 

@@ -65,6 +65,7 @@
                 <div class="o-login-logo"><i class="fa-solid fa-layer-group"></i></div>
                 <h2 class="text-center fs-4">أول تشغيل للمنصة</h2>
                 <p class="text-center text-muted small mb-2">أنشئ حسابك كصاحب البرنامج. بعدها الورش تقدر تسجل، وتديرها كلها من هنا.</p>
+                <div class="o-alert warning" x-show="gateNote" x-text="gateNote"></div>
                 <div class="o-alert info" x-show="localMode">معاينة على هذا الجهاز: لم تُربط قاعدة البيانات السحابية بعد.</div>
                 <div class="o-alert warning mt-2" x-show="localMode && LocalDB.noKey" data-no-key>المشروع <b class="ltr" x-text="LocalDB.noKey"></b> ناقصه المفتاح: انسخ <b class="ltr">Web API Key</b> من <a :href="'https://console.firebase.google.com/project/' + LocalDB.noKey + '/settings/general'" target="_blank" rel="noopener">صفحة الإعدادات</a> وضعه في <span class="ltr">js/firebase-config.js</span>.</div>
                 <label for="s-name">اسم البرنامج</label>

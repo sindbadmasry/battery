@@ -1,0 +1,67 @@
+# Publishes the program on Firebase Hosting (https://korasat-hesap.web.app) with every push to main.
+# Needs the repository secret FIREBASE_SERVICE_ACCOUNT_KORASAT_HESAP (FIREBASE_SETUP.md, step 6).
+# firestore.rules is not published from here: the key Firebase hands out is not allowed to do that,
+# so changed rules are pasted in the Firebase console (FIREBASE_SETUP.md, step 4).
+name: Deploy to Firebase Hosting
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: hosting
+env:
+  PROJECT: korasat-hesap
+  SITE: https://korasat-hesap.web.app
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the key
+        env:
+          KEY: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KORASAT_HESAP }}
+        run: |
+          node -e '
+            const stop = m => { console.log("::error::" + m); process.exit(1); };
+            const raw = (process.env.KEY || "").trim(); let key = null;
+            if (!raw) stop("السر FIREBASE_SERVICE_ACCOUNT_KORASAT_HESAP غير موجود: أضفه من Settings ثم Secrets and variables ثم Actions");
+            try { key = JSON.parse(raw); } catch (e) { stop("قيمة السر ناقصة: الصق كل محتوى ملف JSON من أوله لآخره"); }
+            if (key.type !== "service_account" || !key.private_key) stop("الملف ده مش مفتاح Service account: نزّله من Project settings ثم Service accounts");
+            if (key.project_id !== process.env.PROJECT) stop("المفتاح بتاع مشروع " + key.project_id + " والمطلوب مفتاح " + process.env.PROJECT);
+            console.log("key ok");
+          '
+
+      - name: Look at the address first
+        run: |
+          # never replace another program that may already be on this address
+          code=$(curl -s --max-time 30 -o "$RUNNER_TEMP/now.html" -w '%{http_code}' "$SITE/" || true)
+          echo "now: $code"
+          if [ "$code" = 200 ] && ! grep -q 'js/workshop.js\|Firebase Hosting Setup Complete' "$RUNNER_TEMP/now.html"; then
+            echo "::error::على $SITE برنامج تاني شغال، فالنشر وقف قبل ما يستبدله"
+            exit 1
+          fi
+
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_KORASAT_HESAP }}
+          projectId: korasat-hesap
+          channelId: live
+          firebaseToolsVersion: '16'
+
+      - name: Check the site
+        run: |
+          # what visitors get must be this version
+          for f in index.html admin.html track.html catalog.html sw.js js/firebase-config.js js/server.js js/main.js; do
+            for try in 1 2 3 4 5; do
+              if curl -fsS --max-time 30 "$SITE/$f?v=$GITHUB_RUN_ID-$try" | cmp -s - "$f"; then echo "ok $f"; continue 2; fi
+              sleep 5
+            done
+            echo "::error::الموقع اتنشر لكن $f عليه مش آخر نسخة"
+            exit 1
+          done
+          echo "الموقع شغال: $SITE — لوحة المنصة: $SITE/admin.html" | tee -a "$GITHUB_STEP_SUMMARY"

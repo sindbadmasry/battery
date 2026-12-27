@@ -72,21 +72,19 @@ npx http-server -p 8080 -c-1
 
 > **مهم:** هذا المستودع عام. لا ترفع إليه ملفات فيها أسماء عملاء أو مديونيات أو نسخ احتياطية.
 
-## النشر على الإنترنت
+## الموقع
 
-**GitHub Pages:**
+| الصفحة | الرابط |
+|---|---|
+| البرنامج | https://korasat-hesap.web.app |
+| فتح حساب لورشة جديدة | https://korasat-hesap.web.app/?signup |
+| لوحة صاحب البرنامج | https://korasat-hesap.web.app/admin.html |
 
-1. من صفحة المستودع: ‏**Settings** ← ‏**Pages**.
-2. في **Source** اختر `Deploy from a branch`.
-3. في **Branch** اختر `main` والمجلد `/ (root)` ← ‏**Save**.
+الموقع على **Firebase Hosting**. بعد إضافة مفتاح النشر مرة واحدة ([الخطوة 6 في دليل الربط](FIREBASE_SETUP.md))، كل تحديث على فرع `main` ينزل على الموقع وحده، والنتيجة في تبويب **Actions**.
 
-بعد دقائق يظهر الرابط في نفس الصفحة. لوحة المنصة على نفس الرابط وفي آخره `admin.html`.
+من كمبيوتر عليه [Firebase CLI](https://firebase.google.com/docs/cli) بدلاً من ذلك: `firebase deploy --only hosting`.
 
-**أو Firebase Hosting:** ملف `firebase.json` جاهز، والأمر:
-
-```
-firebase deploy --only hosting,firestore:rules
-```
+ويعمل أيضاً على أي استضافة ملفات عادية، مثل GitHub Pages ‏(Settings ← ‏Pages ← الفرع `main` والمجلد `/ (root)`).
 
 ## للمطور
 

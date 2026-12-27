@@ -6,22 +6,29 @@
     "public": ".",
     "ignore": [
       "firebase.json",
-      "firestore.rules",
-      ".firebaserc",
       "**/.*",
+      "**/.*/**",
       "**/node_modules/**",
       "*.md",
-      "*-debug.log",
-      ".github/**"
+      "*-debug.log"
     ],
     "cleanUrls": false,
     "headers": [
       {
-        "source": "**/*.@(js|css)",
+        "source": "/",
         "headers": [
           {
             "key": "Cache-Control",
-            "value": "public, max-age=3600"
+            "value": "no-cache"
+          }
+        ]
+      },
+      {
+        "source": "**/*.@(html|js|css|json|rules)",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
           }
         ]
       },
@@ -31,33 +38,6 @@
           {
             "key": "Cache-Control",
             "value": "public, max-age=604800"
-          }
-        ]
-      },
-      {
-        "source": "/sw.js",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          }
-        ]
-      },
-      {
-        "source": "/index.html",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
-          }
-        ]
-      },
-      {
-        "source": "/",
-        "headers": [
-          {
-            "key": "Cache-Control",
-            "value": "no-cache"
           }
         ]
       }
