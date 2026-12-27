@@ -80,7 +80,6 @@
                 <input id="st-pass2" type="password" class="o-input o-boxed" x-model="setupForm.password2" autocomplete="new-password">
                 <label for="st-cash">رصيد الدرج الحالي (اختياري)</label>
                 <input id="st-cash" type="number" min="0" class="o-input o-boxed" x-model="setupForm.cash">
-                <label class="o-login-check"><input type="checkbox" class="o-check" x-model="setupForm.seed"> <span x-text="'أضف قائمة الأصناف الجاهزة (' + Act.SEED.length + ' بطارية وكاوتش بالماركات والمقاسات، والأسعار تكتبها أنت)'"></span></label>
                 <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading">
                     <i class="fa-solid" :class="loading ? 'fa-spinner fa-spin' : 'fa-check'"></i> إنشاء حساب المدير والبدء
                 </button>
@@ -2060,7 +2059,7 @@
                                     <div class="o-form-sheet-bg"><div class="o-form-sheet" style="max-width:940px" x-data="{ get s() { return settle; } }">
                                         <div class="o-form-title m-0"><label x-text="shopName"></label><h1>تصفية الإيرادات والمصروفات</h1></div>
                                         <p class="text-muted"><span x-text="stl.from === stl.to ? U.date(stl.from) : 'من ' + (U.date(stl.from) || '—') + ' إلى ' + (U.date(stl.to) || '—')"></span> <button type="button" class="btn btn-link btn-sm" x-show="settlementList.length" @click="stlFromLast()">أكمل من آخر تصفية</button></p>
-                                        <div class="o-kpi-grid mb-3">
+                                        <div class="o-kpi-grid mb-3" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr))">
                                             <div class="o-kpi"><span class="o-kpi-label">الإيرادات (المحصّل فعلاً)</span><span class="o-kpi-value text-success" x-text="U.money(s.revenue)" data-stl-revenue></span></div>
                                             <div class="o-kpi"><span class="o-kpi-label">المصروفات والمدفوعات</span><span class="o-kpi-value text-danger" x-text="U.money(s.expenses)" data-stl-expenses></span></div>
                                             <div class="o-kpi hero"><span class="o-kpi-label">الصافي</span><span class="o-kpi-value" x-text="U.money(s.net)" data-stl-net></span></div>
@@ -2151,7 +2150,7 @@
                                                             </template>
                                                         </tr>
                                                     </template>
-                                                    <tr x-show="!gridRows.length"><td colspan="6" class="text-muted text-center">لا توجد أصناف</td></tr>
+                                                    <tr x-show="!gridRows.length"><td colspan="6" class="text-muted text-center" style="padding:24px"><span x-text="_hasKind(grid.kind) ? 'لا يوجد صنف بهذا الوصف' : 'لا توجد أصناف «' + Act.kind(grid.kind).cat + '» بعد'"></span> <button type="button" class="btn btn-secondary btn-sm" x-show="!_hasKind(grid.kind)" @click="openQuick('buy', grid.kind)" data-grid-first><i class="fa-solid fa-plus"></i> إضافة بضاعة</button></td></tr>
                                                 </tbody>
                                             </table>
                                         </div>
@@ -2162,11 +2161,7 @@
                                 <!-- ======================= IMPORT ======================= -->
                                 <template x-if="current.kind === 'action' && ca.template === 'importData'">
                                     <div class="o-form-sheet-bg"><div class="o-form-sheet" style="max-width:900px">
-                                        <div class="o-separator mt-0"><i class="fa-solid fa-list-check text-brand"></i> قائمة الأصناف الجاهزة</div>
-                                        <p class="small text-muted" x-text="Act.SEED.length + ' صنف بطاريات وكاوتش بالماركات والمقاسات المتداولة عندك (بدون أسعار). الموجود بالفعل لا يتكرر.'"></p>
-                                        <button class="btn btn-secondary" :disabled="imp.busy" @click="importSeed()" data-import-seed><i class="fa-solid fa-plus"></i> إضافة القائمة</button>
-
-                                        <div class="o-separator"><i class="fa-solid fa-file-import text-brand"></i> ملف بيانات</div>
+                                        <div class="o-separator mt-0"><i class="fa-solid fa-file-import text-brand"></i> ملف بيانات</div>
                                         <p class="small text-muted">ملف JSON فيه الأصناف والعملاء والمديونيات والفواتير السابقة. اختر الملف وراجع الأعداد قبل التأكيد.</p>
                                         <label class="btn btn-secondary mb-0"><i class="fa-solid fa-upload"></i> اختيار ملف<input type="file" accept=".json,application/json" hidden @change="pickImport($event)" data-import-file></label>
                                         <template x-if="imp.plan">
@@ -2474,7 +2469,7 @@
                                 <!-- ======================= FORM: WORKSHOP ORDER (car repair / battery charging) ======================= -->
                                 <template x-if="current.kind === 'form' && current.form === 'maintenance'">
                                     <div class="o-form-view" x-data="{ get r() { return current.key ? cr : null; } }">
-                                        <div class="o-form-statusbar">
+                                        <div class="o-form-statusbar" x-show="r">
                                             <div class="o-statusbar-buttons">
                                                 <template x-if="r && maintNext(r)">
                                                     <button class="btn btn-primary btn-sm" @click="openMaintStatus(r, maintNext(r))" data-job-next><i class="fa-solid fa-forward-step"></i> <span x-text="maintNext(r)"></span></button>
@@ -3730,7 +3725,7 @@
                                             <span class="pos-product-foot"><span class="text-muted small ltr" x-text="p.Code"></span><span class="badge" x-show="!Act.noStock(p)" :class="U.num(p.Stock) <= 0 ? 'badge-danger' : isShort(p) ? 'badge-warning' : 'badge-success'" x-text="U.num(p.Stock) <= 0 ? 'نفد' : U.int(p.Stock)"></span></span>
                                         </button>
                                     </template>
-                                    <div class="o-nocontent" style="grid-column:1/-1" x-show="!filteredInventoryPOS.length"><div class="o-nocontent-icon"><i class="fa-solid fa-box-open"></i></div><h3 x-text="(data.Inventory || []).length ? 'لا يوجد صنف بهذا الوصف' : 'لا توجد أصناف بعد: أضفها من المخزون'"></h3><button type="button" class="btn btn-secondary mt-2" x-show="pos.search.trim() && feat('app_shortages')" @click="newShortage({ item: pos.search.trim() })"><i class="fa-solid fa-clipboard-list"></i> تسجيل «<span x-text="pos.search.trim()"></span>» في النواقص</button></div>
+                                    <div class="o-nocontent" style="grid-column:1/-1" x-show="!filteredInventoryPOS.length"><div class="o-nocontent-icon"><i class="fa-solid fa-box-open"></i></div><h3 x-text="posKinds.some(k => !['service', 'scrap'].includes(k.key)) ? 'لا يوجد صنف بهذا الوصف' : 'لا توجد بضاعة بعد'"></h3><button type="button" class="btn btn-primary mt-2" x-show="isAdmin && !posKinds.some(k => !['service', 'scrap'].includes(k.key))" @click="openQuick('buy')"><i class="fa-solid fa-plus"></i> إضافة بضاعة</button><button type="button" class="btn btn-secondary mt-2" x-show="pos.search.trim() && feat('app_shortages')" @click="newShortage({ item: pos.search.trim() })"><i class="fa-solid fa-clipboard-list"></i> تسجيل «<span x-text="pos.search.trim()"></span>» في النواقص</button></div>
                                 </div>
                             </div>
                             <!-- mobile action bar -->
@@ -3919,7 +3914,7 @@
                                     <div class="text-center fw-bold mb-1" x-text="shopName"></div>
                                     <div class="text-center small" x-show="shopContact" x-text="shopContact"></div>
                                     <div class="text-center small ltr" x-show="cfg('tax_number', '')" x-text="'الرقم الضريبي ' + cfg('tax_number', '')"></div>
-                                    <div class="text-center fw-semibold ltr" x-show="pos.lastOrder.ref" x-text="'فاتورة ' + pos.lastOrder.ref"></div>
+                                    <div class="text-center fw-semibold" x-show="pos.lastOrder.ref" x-text="'فاتورة ' + pos.lastOrder.ref"></div>
                                     <div class="text-center small text-muted mb-2" x-text="U.datetime(pos.lastOrder.date) + ' • ' + currentStore"></div>
                                     <table class="o-x2many">
                                         <template x-for="(l, i) in pos.lastOrder.lines" :key="i">
@@ -4261,14 +4256,41 @@
     <!-- Quick entry of the day book -->
     <template x-if="dialog === 'quick' && quick">
         <div class="o-dialog-backdrop" @click.self="closeDialog()">
-            <form class="o-dialog o-quick" @submit.prevent="submitQuick(false)">
+            <form class="o-dialog o-quick" @submit.prevent="submitQuick(false)" @input="quick.err = ''">
                 <div class="o-dialog-header"><h4><i class="fa-solid fa-book-open"></i> تسجيل في اليومية</h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
                 <div class="o-dialog-body">
                     <div class="o-chips mb-2"><template x-for="t in quickTypes" :key="t.id"><button type="button" class="o-chip" :class="quick.type === t.id ? 'active' : ''" @click="setQuickType(t.id)" :data-quick-type="t.id"><i class="fa-solid" :class="t.icon"></i> <span x-text="t.label"></span></button></template></div>
                     <!-- goods -->
                     <div x-show="['sale', 'buy'].includes(quick.type)">
-                        <div class="o-chips mb-2"><template x-for="k in posKinds.filter(k => k.key !== 'scrap' && (quick.type === 'sale' || k.key !== 'service'))" :key="k.key"><button type="button" class="o-chip" :class="quick.kind === k.key ? 'active' : ''" @click="setQuickKind(k.key)" x-text="Act.kind(k.key).cat"></button></template></div>
-                        <div class="o-goods-grid">
+                        <div class="o-chips mb-2"><template x-for="k in quickKinds" :key="k.key"><button type="button" class="o-chip" :class="quick.kind === k.key ? 'active' : ''" @click="setQuickKind(k.key)" x-text="k.cat" :data-quick-kind="k.key"></button></template></div>
+                        <div class="o-alert info mb-2" x-show="quick.type === 'sale' && !quickKinds.some(k => k.key !== 'service')"><i class="fa-solid fa-circle-info"></i> <span class="flex-1">المخزون فاضي: سجّل البضاعة الأول.</span> <button type="button" class="btn btn-sm btn-secondary" x-show="isAdmin" @click="setQuickType('buy')">إضافة بضاعة</button></div>
+                        <div class="o-chips mb-2" x-show="quick.type === 'buy'">
+                            <button type="button" class="o-chip" :class="quick.make ? '' : 'active'" x-show="_hasKind(quick.kind)" @click="setQuickNew(false)">صنف موجود</button>
+                            <button type="button" class="o-chip" :class="quick.make ? 'active' : ''" @click="setQuickNew(true)" data-quick-new><i class="fa-solid fa-plus"></i> صنف جديد</button>
+                        </div>
+                        <template x-if="quick.make">
+                            <div>
+                                <div class="o-goods-grid" x-show="quickNamed">
+                                    <label><span>الماركة</span><input class="o-input o-boxed" list="dl-q-brand" x-model="quick.make.Brand" placeholder="اسم الشركة" data-quick-make="Brand"></label>
+                                    <label><span x-text="quick.kind === 'battery' ? 'السعة (أمبير)' : 'المقاس'"></span><input class="o-input o-boxed" list="dl-q-size" :class="quick.make.Size ? '' : 'o-required'" x-model="quick.make.Size" @change="if (quick.kind === 'tire') quick.make.Size = Act.shopSize(quick.make.Size)" :placeholder="quick.kind === 'battery' ? '70' : '13/70/185'" data-quick-make="Size"></label>
+                                    <label x-show="quick.kind === 'tire'"><span>المنشأ</span><input class="o-input o-boxed" list="dl-p-origin-all" x-model="quick.make.Origin" placeholder="تايلندي، تركي..." data-quick-make="Origin"></label>
+                                    <label><span x-text="quick.kind === 'battery' ? 'النوع (جافة / مياه)' : 'النوع (سلك / خط)'"></span><input class="o-input o-boxed" list="dl-q-type" x-model="quick.make.Type" data-quick-make="Type"></label>
+                                    <label x-show="quick.kind === 'battery'"><span>الفولت</span><select class="o-select o-boxed" x-model="quick.make.Volt"><template x-for="v in Act.VOLTS" :key="v"><option :value="v" x-text="v + ' فولت'" :selected="v === String(quick.make.Volt)"></option></template></select></label>
+                                    <label><span>سعر البيع</span><input type="number" min="0" step="any" inputmode="decimal" class="o-input o-boxed" x-model="quick.make.Selling_Price" data-quick-make="Selling_Price"></label>
+                                </div>
+                                <div class="o-goods-grid" x-show="!quickNamed">
+                                    <label style="grid-column: 1 / -1"><span>اسم الصنف</span><input class="o-input o-boxed" :class="quick.make.Product_Name ? '' : 'o-required'" x-model="quick.make.Product_Name" data-quick-make="Product_Name"></label>
+                                    <label><span>سعر البيع</span><input type="number" min="0" step="any" inputmode="decimal" class="o-input o-boxed" x-model="quick.make.Selling_Price"></label>
+                                </div>
+                                <datalist id="dl-q-brand"><template x-for="v in kindValues(quick.kind, 'Brand')" :key="v"><option :value="v"></option></template></datalist>
+                                <datalist id="dl-q-size"><template x-for="v in kindValues(quick.kind, 'Size')" :key="v"><option :value="v"></option></template></datalist>
+                                <datalist id="dl-q-type"><template x-for="v in kindValues(quick.kind, 'Type')" :key="v"><option :value="v"></option></template></datalist>
+                                <datalist id="dl-p-origin-all"><template x-for="v in kindValues(quick.kind, 'Origin')" :key="v"><option :value="v"></option></template></datalist>
+                                <p class="small mt-1 mb-0" x-show="quickSame" x-text="quickSame ? 'موجود بالفعل: ' + quickSame.Product_Name + ' (' + U.int(quickSame.Stock) + ') — الكمية ستُضاف عليه' : ''" data-quick-same></p>
+                                <p class="small text-muted mt-1 mb-0" x-show="!quickSame && quickNamed && quick.make.Size" x-text="'الاسم: ' + ((quickMake || {}).Product_Name || '')"></p>
+                            </div>
+                        </template>
+                        <div class="o-goods-grid" x-show="!quick.make && (quick.type === 'buy' || quickKinds.length)">
                             <label x-show="quickFacet('Brand').length"><span>النوع (الماركة)</span><select class="o-select o-boxed" x-model="quick.brand" @change="onQuickFacet()" data-quick-brand><option value="">الكل</option><template x-for="v in quickFacet('Brand')" :key="v"><option :value="v" x-text="v" :selected="v === quick.brand"></option></template></select></label>
                             <label x-show="quickFacet('Size').length"><span>المقاس</span><select class="o-select o-boxed" x-model="quick.size" @change="onQuickFacet()" data-quick-size><option value="">الكل</option><template x-for="v in quickFacet('Size')" :key="v"><option :value="v" x-text="v" :selected="v === quick.size"></option></template></select></label>
                             <label style="grid-column: 1 / -1"><span>الصنف</span><select class="o-select o-boxed" x-show="!quick.search" :class="quick.code ? '' : 'o-required'" @change="setQuickProduct(invByCode($event.target.value))" data-quick-product data-quick-first><option value="">— اختر الصنف —</option><template x-for="p in quickMatches" :key="p.Code"><option :value="p.Code" :selected="String(p.Code) === quick.code" x-text="p.Product_Name + (Act.noStock(p) ? '' : ' (' + U.int(p.Stock) + ')')"></option></template></select></label>
@@ -4276,7 +4298,7 @@
                     </div>
                     <div class="o-goods-grid mt-2">
                         <label x-show="['sale', 'buy', 'scrap'].includes(quick.type)"><span>العدد</span><input type="number" min="0" step="any" inputmode="decimal" class="o-input o-boxed" x-model="quick.qty" @input="syncQuick()" data-quick-qty></label>
-                        <label><span x-text="['sale', 'buy'].includes(quick.type) ? 'السعر' : 'المبلغ'"></span><input type="number" min="0" step="any" inputmode="decimal" class="o-input o-boxed" x-model="quick.price" @input="syncQuick()" data-quick-price></label>
+                        <label><span x-text="quick.type === 'sale' ? 'السعر' : quick.type === 'buy' ? 'سعر الشراء' : 'المبلغ'"></span><input type="number" min="0" step="any" inputmode="decimal" class="o-input o-boxed" x-model="quick.price" @input="syncQuick()" data-quick-price></label>
                         <label x-show="['sale', 'buy'].includes(quick.type)"><span>المسدد</span><input type="number" min="0" step="any" inputmode="decimal" class="o-input o-boxed" x-model="quick.paid" @input="quick._paid = true" data-quick-paid></label>
                         <label x-show="quick.type === 'scrap'"><span>الأمبير</span><input class="o-input o-boxed" list="dl-bat-amp" x-model="quick.amps"></label>
                     </div>

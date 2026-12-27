@@ -175,8 +175,9 @@
         },
         cellBadge(col, r) { if (!r) return { text: '', cls: '' }; try { return col.badge ? col.badge(r) : { text: this.cellValue(col, r), cls: '' }; } catch (e) { return { text: '', cls: '' }; } },
         isNumCol(col) { return col.type === 'money' || col.type === 'number'; },
-        colSum(col, rows) { return U.sum(rows, r => this.cellValue(col, r)); },
-        fmtAgg(col, v) { return col.type === 'money' ? U.money(v) : U.int(v); },
+        /** Total of a column; null when adding the rows up would mean nothing (`sumWhen`). */
+        colSum(col, rows) { return col.sumWhen && !col.sumWhen(rows) ? null : U.sum(rows, r => this.cellValue(col, r)); },
+        fmtAgg(col, v) { return v === null ? '' : col.type === 'money' ? U.money(v) : U.int(v); },
 
         // ---------- Processing (memoised per data version + search state) ----------
         get processed() {
@@ -266,7 +267,7 @@
         _measureVal(a, key, rows) {
             if (key === '__count') return rows.length;
             const col = (a.columns || []).find(c => c.key === key);
-            return col ? this.colSum(col, rows) : 0;
+            return col ? U.sum(rows, r => this.cellValue(col, r)) : 0;
         },
         fmtMeasure(a, key, v) {
             const col = key === '__count' ? null : (a.columns || []).find(c => c.key === key);

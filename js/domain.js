@@ -170,8 +170,8 @@
         get sameProduct() {
             const f = this.forms.product;
             if (!f || f._editing || !['battery', 'tire'].includes(f.Kind) || !f.Brand || !f.Size) return null;
-            const key = p => [p.Brand, p.Type, p.Origin, Act.kindOf(p) === 'tire' ? Act.shopSize(p.Size) : p.Size].map(Act.norm).join('|'), k = key(f);
-            return (this.data.Inventory || []).find(p => Act.kindOf(p) === f.Kind && key(p) === k) || null;
+            const k = Act.sameKey(f);
+            return (this.data.Inventory || []).find(p => Act.kindOf(p) === f.Kind && Act.sameKey(p) === k) || null;
         },
         openProduct(rec) { this.openForm('product', rec, this._productDraft(rec)); },
         newProduct(kind) {
@@ -342,7 +342,7 @@
         get scrapValue() { const s = this.checkout.scrap; return s && s.on && U.num(s.qty) > 0 ? Math.round(U.num(s.value) * 100) / 100 : 0; },
         /** What is left to pay in money or on account. */
         get cartNet() { return Math.max(0, Math.round((this.cartTotal - this.scrapValue) * 100) / 100); },
-        toggleScrap(on) { const s = this.checkout.scrap; s.on = on === undefined ? !s.on : on; if (s.on && !U.num(s.qty)) s.qty = 1; this.syncPaid(); if (s.on) this.$nextTick(() => { const el = document.querySelector('[data-scrap-value]'); if (el) el.focus(); }); },
+        toggleScrap(on) { const s = this.checkout.scrap; s.on = on === undefined ? !s.on : on; if (s.on && !U.num(s.qty)) s.qty = 1; if (s.on && !s.amps) { const b = this.cart.find(l => l.kind === 'battery'), p = b && this.invByCode(b.code); s.amps = (p && p.Size) || ''; } this.syncPaid(); if (s.on) this.$nextTick(() => { const el = document.querySelector('[data-scrap-value]'); if (el) el.focus(); }); },
         get cartHasBattery() { return this.cart.some(l => l.kind === 'battery'); },
         linePromo(l, i) { const p = this.cartPromo; if (!p) return null; const k = i === undefined ? this.cart.indexOf(l) : i; return p.lines[k] && p.lines[k].disc ? p.lines[k] : null; },
         lineTotal(l, i) { const pr = this.linePromo(l, i); return U.num(l.price) * U.num(l.qty) - U.num(l.disc) - (pr ? pr.disc : 0); },

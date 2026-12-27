@@ -26,10 +26,9 @@
         inRange(v, from, to) { const k = U.toDayKey(v); return !!k && k >= from && k <= to; },
 
         num(v) { const n = Number(v); return isFinite(n) ? n : 0; },
-        money(v) {
-            return U.num(v).toLocaleString('en-US', { maximumFractionDigits: 2 }) + ' ج';
-        },
-        int(v) { return U.num(v).toLocaleString('en-US', { maximumFractionDigits: 2 }); },
+        /** Digits grouped; a minus keeps its place on the left of the number inside Arabic text. */
+        int(v) { const n = U.num(v); return (n < 0 ? '\u200E' : '') + n.toLocaleString('en-US', { maximumFractionDigits: 2 }); },
+        money(v) { return U.int(v) + ' ج'; },
         date(v) {
             if (!v) return '';
             const d = new Date(v);

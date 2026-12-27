@@ -524,13 +524,18 @@
             const key = this.dataVersion + '|' + this.isAdmin;
             if (dayCache.key === key) return dayCache.rows;
             const D = this.data, rows = [];
-            const put = (type, k, r, o) => rows.push(Object.assign({ _k: type + k, type, date: r.Date, Store: r.Store, user: r.User || '', what: '', brand: '', size: '', party: '', qty: '', price: '', total: 0, paid: 0, rest: 0, note: '', ref: '' }, o));
+            const put = (type, k, r, o) => {
+                const x = Object.assign({ _k: type + k, type, date: r.Date, Store: r.Store, user: r.User || '', what: '', brand: '', size: '', party: '', qty: '', price: '', total: 0, paid: 0, rest: 0, note: '', ref: '' }, o);
+                const m = x.money === undefined ? this.dayMoney(x) : x.money;          // what really came in or went out
+                x.inn = Math.max(0, m); x.out = Math.max(0, -m);
+                rows.push(x);
+            };
             const goods = it => { const p = this.invByCode(it.code), k = this.lineKind(it); return { what: Act.kind(k).cat, brand: p ? p.Brand || (['battery', 'tire'].includes(k) ? '' : p.Product_Name) : it.name || '', size: p ? p.Size || '' : '', name: it.name || (p ? p.Product_Name : ''), kind: k }; };
             /** Shares what was paid over the lines, one after the other, as it is written by hand. */
             const share = (lines, money) => { let left = money; return lines.map((v, i) => { const x = i === lines.length - 1 ? left : Math.min(v, left); left = r2(left - x); return r2(x); }); };
             (D.Sales || []).forEach(s => {
-                const items = this.saleItems(s), nets = items.map(it => r2(this.saleLineNet(s, it))), paid = share(nets, this.salePaid(s));
-                items.forEach((it, i) => put('sale', s._i + '-' + i, s, Object.assign(goods(it), { party: s.Customer || 'عميل نقدي', qty: U.num(it.qty), price: U.num(it.price), total: nets[i], paid: paid[i], rest: r2(nets[i] - paid[i]), note: i ? '' : [s.Payment_Type === 'Installment' ? 'تقسيط' : '', s.Plate ? 'سيارة ' + s.Plate : '', s.Note || ''].filter(Boolean).join(' • '), ref: this.saleRef(s), open: () => this.openSale(s) })));
+                const items = this.saleItems(s), nets = items.map(it => r2(this.saleLineNet(s, it))), paid = share(nets, this.salePaid(s)), money = share(nets, this.saleMoney(s)), old = U.num(s.Scrap_Value);
+                items.forEach((it, i) => put('sale', s._i + '-' + i, s, Object.assign(goods(it), { party: s.Customer || 'عميل نقدي', qty: U.num(it.qty), price: U.num(it.price), total: nets[i], paid: paid[i], money: money[i], rest: r2(nets[i] - paid[i]), note: i ? '' : [s.Payment_Type === 'Installment' ? 'تقسيط' : '', old ? 'خصم بطارية قديمة ' + U.money(old) : '', s.Plate ? 'سيارة ' + s.Plate : '', s.Note || ''].filter(Boolean).join(' • '), ref: this.saleRef(s), open: () => this.openSale(s) })));
             });
             (D.Returns || []).forEach(r => this.returnItems(r).forEach((it, i) => put('ret', r._i + '-' + i, r, Object.assign(goods(it), { party: r.Customer || 'عميل نقدي', qty: -U.num(it.qty), price: U.num(it.price), total: -r2(U.num(it.price) * U.num(it.qty)), paid: r.Refund_Method === 'Debt' ? 0 : -r2(U.num(it.price) * U.num(it.qty)), note: r.Reason || (r.Refund_Method === 'Debt' ? 'خصم من المديونية' : ''), ref: this.docRef(r), open: () => this.openReturnRec(r) }))));
             (D.Purchases || []).forEach(p => {
@@ -560,6 +565,8 @@
             dayCache = { key, rows: seen };
             return seen;
         },
+        /** Goods sold and goods bought are not added up together. */
+        daySameKind(rows) { const k = r => ({ ret: 'sale', debt: 'sale', buyret: 'buy' }[r.type] || r.type); return rows.every(r => k(r) === k(rows[0])); },
         dayBadge(r) { const t = DAY[r.type] || { label: r.type, cls: '' }; return { text: t.label, cls: t.cls }; },
         /** Money of a row as it entered (+) or left (−) the shop. */
         dayMoney(r) { const v = U.num(r.paid); return ['buy', 'buyret', 'expense', 'supplier', 'salary'].includes(r.type) || (r.type === 'scrap') ? -v : v; },
@@ -587,10 +594,42 @@
         },
         _quickRow(type, keep) {
             const k = keep || {};
-            return { type, opDate: k.opDate || U.today(), funds: k.funds !== false, kind: k.kind || 'battery', brand: '', size: '', code: '', search: '', customer: '', phone: '', supplierId: k.supplierId || '', qty: 1, price: '', paid: '', _paid: false, method: 'Cash', walletName: '', account: '5100', note: '', amps: '', err: '', override: false, done: k.done || [] };
+            return { type, opDate: k.opDate || U.today(), funds: k.funds !== false, kind: k.kind || 'battery', brand: '', size: '', code: '', search: '', customer: '', phone: '', supplierId: k.supplierId || '', qty: 1, price: '', paid: '', _paid: false, method: 'Cash', walletName: '', account: '5100', note: '', amps: '', err: '', override: false, make: null, done: k.done || [] };
         },
-        openQuick(type) { const t = this.quickTypes; if (!t.length) return; this.quick = this._quickRow(t.some(x => x.id === type) ? type : t[0].id); this.openDialog('quick'); },
-        setQuickType(t) { this.quick = this._quickRow(t, this.quick); },
+        openQuick(type, kind) { const t = this.quickTypes; if (!t.length) return; this.quick = this._quickRow(t.some(x => x.id === type) ? type : t[0].id, { kind }); this.checkQuickKind(); this.openDialog('quick'); },
+        setQuickType(t) { this.quick = this._quickRow(t, this.quick); this.checkQuickKind(); },
+        /** Kinds offered: what is in the shop when selling, every kind of goods when buying. */
+        get quickKinds() { const q = this.quick; return !q ? [] : q.type === 'buy' ? Act.KINDS.filter(k => !k.noStock && k.key !== 'scrap') : this.posKinds.map(k => Act.kind(k.key)).filter(k => k.key !== 'scrap'); },
+        _hasKind(k) { return (this.data.Inventory || []).some(p => Act.kindOf(p) === k); },
+        /** Nothing of this kind in the shop yet: buying starts with a new product. */
+        checkQuickKind() {
+            const q = this.quick;
+            if (q.type === 'sale' && !this._hasKind(q.kind)) { const k = this.quickKinds[0]; if (k && k.key !== 'service') q.kind = k.key; }
+            if (q.type === 'buy' && !q.make && !this._hasKind(q.kind)) this.setQuickNew(true);
+        },
+        /** A product that is not in the list: described here and created with its first purchase. */
+        setQuickNew(on) {
+            const q = this.quick, brand = q.brand, size = q.size;
+            this.setQuickProduct(null);
+            q.make = on ? { Brand: brand, Size: size, Type: '', Origin: '', Volt: '12', Selling_Price: '', Product_Name: '' } : null;
+            if (!on) { q.brand = ''; q.size = ''; this.onQuickFacet(); }
+        },
+        get quickNamed() { return !!this.quick && ['battery', 'tire'].includes(this.quick.kind); },
+        /** The new product as a record, its name written from its parts unless it is of a kind named by hand. */
+        get quickMake() {
+            const q = this.quick, m = q && q.make; if (!m) return null;
+            const o = { Kind: q.kind, Brand: m.Brand.trim(), Selling_Price: U.num(m.Selling_Price) };
+            if (this.quickNamed) { Object.assign(o, { Size: String(m.Size).trim(), Type: m.Type.trim(), Origin: q.kind === 'tire' ? m.Origin.trim() : '' }); if (q.kind === 'battery') o.Volt = m.Volt; else o.Size = Act.shopSize(o.Size); }
+            else delete o.Brand;
+            o.Product_Name = this.quickNamed ? Act.makeName(o) : m.Product_Name.trim();
+            return o;
+        },
+        /** The new product is already in the shop: its quantity grows instead of being written twice. */
+        get quickSame() {
+            const o = this.quickMake; if (!o || (this.quickNamed ? !o.Size : !o.Product_Name)) return null;
+            const key = Act.sameKey(o), name = Act.norm(o.Product_Name);
+            return (this.data.Inventory || []).find(p => Act.kindOf(p) === o.Kind && (this.quickNamed ? Act.sameKey(p) === key : Act.norm(p.Product_Name) === name)) || null;
+        },
         /** Products of the kind picked, narrowed by brand and size (or by what was typed). */
         get quickMatches() {
             const q = this.quick; if (!q) return [];
@@ -605,7 +644,7 @@
         },
         get quickProduct() { return this.quick && this.quick.code ? this.invByCode(this.quick.code) : null; },
         onQuickFacet() { const m = this.quickMatches; this.setQuickProduct(m.length === 1 ? m[0] : null); },
-        setQuickKind(k) { const q = this.quick; q.kind = k; q.brand = ''; q.size = ''; q.search = ''; this.setQuickProduct(null); this.onQuickFacet(); },
+        setQuickKind(k) { const q = this.quick, was = !!q.make; q.kind = k; q.brand = ''; q.size = ''; q.search = ''; q.make = null; this.setQuickProduct(null); this.onQuickFacet(); if (was) this.setQuickNew(true); else this.checkQuickKind(); },
         setQuickProduct(p) {
             const q = this.quick;
             q.code = p ? String(p.Code) : ''; q.err = ''; q.override = false;
@@ -623,7 +662,8 @@
             if (q.method === 'Wallet' && !q.walletName) return bad('اختر المحفظة');
             let res, text;
             if (q.type === 'sale' || q.type === 'buy') {
-                const p = this.quickProduct;
+                const fresh = q.type === 'buy' ? this.quickMake : null, p = fresh ? this.quickSame || fresh : this.quickProduct;
+                if (fresh && (this.quickNamed ? !fresh.Size : !fresh.Product_Name)) return bad(this.quickNamed ? 'اكتب الماركة والمقاس' : 'اكتب اسم الصنف');
                 if (!p) return bad('اختر الصنف');
                 if (!(U.num(q.qty) > 0)) return bad('اكتب العدد');
                 if (q.type === 'sale') {
@@ -632,7 +672,7 @@
                     if (res && res.stock && this.isAdmin) { q.askOverride = true; return bad(res.error + ' — علّم «بيع رغم نقص المخزون» ثم احفظ'); }
                 } else {
                     if (this.quickRest > 0 && !q.supplierId) return bad('اختر المورد لتسجيل الباقي على حسابه');
-                    res = await this.callApi('savePurchaseInvoice', { supplierId: q.supplierId, date: base.opDate, funds: base.funds, vat: false, items: [{ code: p.Code, name: p.Product_Name, qty: U.num(q.qty), cost: U.num(q.price) }], total: this.quickTotal, paymentType: this.quickRest > 0 ? 'Credit' : 'Cash', paid: U.num(q.paid), note: q.note });
+                    res = await this.callApi('savePurchaseInvoice', { supplierId: q.supplierId, date: base.opDate, funds: base.funds, vat: false, items: [Object.assign({ code: p.Code || '', name: p.Product_Name, qty: U.num(q.qty), cost: U.num(q.price) }, p.Code ? {} : { make: fresh })], total: this.quickTotal, paymentType: this.quickRest > 0 ? 'Credit' : 'Cash', paid: U.num(q.paid), note: q.note });
                 }
                 text = (q.type === 'sale' ? 'بيع ' : 'إضافة ') + U.int(q.qty) + ' × ' + p.Product_Name + (this.quickTotal ? ' = ' + U.money(this.quickTotal) : '') + (name ? ' — ' + name : '');
             } else {
@@ -648,7 +688,9 @@
             if (!(res && res.success)) return bad((res && res.error) || 'تعذر التسجيل');
             if (!again) { this.closeDialog(); return this.showToast('تم تسجيل: ' + text); }
             q.done = [{ text, ref: res.docNo || '', date: base.opDate }].concat(q.done).slice(0, 30);
+            const next = q.make && this.quickNamed ? { Brand: q.make.Brand, Size: '', Type: q.make.Type, Origin: q.make.Origin, Volt: q.make.Volt, Selling_Price: '', Product_Name: '' } : null;
             this.quick = this._quickRow(q.type, q);
+            if (next) this.quick.make = next; else this.checkQuickKind();          // a brand is usually typed size after size
             this.$nextTick(() => { const el = document.querySelector('[data-quick-first]'); if (el) el.focus(); });
         },
 
@@ -738,7 +780,7 @@
         },
 
         // =================================================================
-        // Import: the ready-made list, a data file, or cells pasted from the old sheet
+        // Import: a data file, or cells pasted from the old sheet
         // =================================================================
         imp: { busy: false, name: '', plan: null, log: [], kind: 'products', text: '', rows: [] },
         IMPORT_KINDS: { products: 'أصناف', customers: 'عملاء', debts: 'مديونيات سابقة', sales: 'فواتير سابقة' },
@@ -771,10 +813,9 @@
                 this.showToast(bad ? bad.error : 'تم الاستيراد', bad ? 'error' : 'success');
             } finally { this.imp.busy = false; }
         },
-        importSeed() { return this.runImport([{ kind: 'products', rows: Act.SEED }]); },
         /** A product that is already here is not added twice; its empty prices, and its stock if it never moved, are filled from the file. */
         async fillProducts(rows) {
-            const sign = p => [Act.kindOf(p), p.Brand, p.Type, p.Origin, Act.kindOf(p) === 'tire' ? Act.shopSize(p.Size) : p.Size].map(Act.norm).join('|');
+            const sign = Act.sameKey;
             const all = this.data.Inventory || [], bySign = {}, byName = {}, moved = new Set(), edits = {};
             all.forEach(p => { if (p.Brand || p.Size) bySign[sign(p)] = p; byName[Act.norm(p.Product_Name)] = p; });
             (this.data.Sales || []).forEach(s => this.saleItems(s).forEach(i => moved.add(String(i.code))));

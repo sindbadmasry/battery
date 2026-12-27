@@ -161,15 +161,15 @@
             const b2 = db.batch();
             b2.set(db.collection('Settings').doc('Shop_Cash'), { Key: 'Shop_Cash', Value: num(f.cash) });
             if (f.shop) b2.set(db.collection('Config').doc('shop_name'), { Key: 'shop_name', Value: String(f.shop) });
-            // what every workshop needs from the first day: the old-battery item, the services, and (if asked) the product list
-            [Act.SCRAP].concat(Act.seedServices(), f.seed ? Act.SEED : []).forEach(p => b2.set(db.collection('Inventory').doc(docId(p.Code)), productSeed(p, t)));
+            // what the workshop orders and the exchange of old batteries need: the services and the old-battery item (goods start empty)
+            [Act.SCRAP].concat(Act.seedServices()).forEach(p => b2.set(db.collection('Inventory').doc(docId(p.Code)), productSeed(p, t)));
             b2.set(db.collection('Audit').doc(), { Time: t, User: username, Store: MAIN_STORE, Action: 'setup', Details: 'إعداد النظام لأول مرة' });
             await b2.commit();
             return { success: true, user: sessionFrom({ Username: username, Role: 'admin', Store: MAIN_STORE, uid }) };
         } catch (e) { return fail(errMsg(e)); }
     }
 
-    /** Inventory record of a ready-made product: no quantity and no price yet. */
+    /** A new inventory record: no quantity and no price yet. */
     function productSeed(p, t) { return Object.assign({ Cost_Price: 0, Selling_Price: 0, Stock: 0, Min_Stock: ['battery', 'tire'].includes(p.Kind) ? 1 : 0, Created: t }, p); }
 
     // ------------------------------------------------------------------ live data
@@ -340,6 +340,45 @@
     }
     const cashKey = store => (!store || store === MAIN_STORE) ? 'Shop_Cash' : 'Shop_Cash|' + store;
     const isAdminOnly = (c) => (c.isAdmin ? null : fail('هذه العملية للمديرين فقط'));
+    /** The checked record of a product as typed by the user: { code, rec }, or a failure. */
+    function productRec(d, t, items) {
+        const kind = d.Kind && Act.kind(d.Kind).key === d.Kind ? d.Kind : Act.kindOf({ Category: d.Category });
+        let code = String(d.Code === undefined ? '' : d.Code).trim();
+        if (!code) code = Act.nextCode(items, kind);
+        const name = String(d.Product_Name || '').trim() || Act.makeName(Object.assign({}, d, { Kind: kind }));
+        if (!name) return fail('اسم المنتج مطلوب');
+        if (/[\/]/.test(code) || code.length > 64) return fail('الكود لا يقبل الشرطة المائلة /');
+        const exists = byKey('Inventory', 'Code', code), service = !!Act.kind(kind).noStock;
+        const rec = {
+            Code: code, Product_Name: name, Kind: kind, Category: String(d.Category || '').trim() || Act.kind(kind).cat,
+            Cost_Price: service ? 0 : num(d.Cost_Price), Selling_Price: num(d.Selling_Price), Min_Stock: service ? 0 : num(d.Min_Stock)
+        };
+        ['Brand', 'Type', 'Origin', 'Size', 'Volt'].forEach(k => { if (d[k] !== undefined) rec[k] = String(d[k] || '').trim().slice(0, 60); });
+        if (rec.Size && kind === 'tire') rec.Size = Act.shopSize(rec.Size);
+        // quantity: a product already in stock moves by what the user changed, so a sale made meanwhile is not lost
+        if (!exists) rec.Stock = service ? 0 : num(d.Stock);
+        else if (!service && d.Stock !== undefined) {
+            const was = d.Stock_Was === undefined || d.Stock_Was === '' ? num(exists.Stock) : num(d.Stock_Was);
+            if (round2(num(d.Stock) - was)) rec.Stock = FV.increment(round2(num(d.Stock) - was));
+        }
+        if (!exists) rec.Created = t;
+        if (d.Wholesale_Price !== undefined) rec.Wholesale_Price = num(d.Wholesale_Price);
+        if (d.Parent !== undefined) rec.Parent = String(d.Parent || '').trim();
+        if (d.Attrs !== undefined) rec.Attrs = String(d.Attrs || '').trim();
+        if (d.Barcode !== undefined) {
+            const bc = String(d.Barcode || '').trim();
+            if (bc.length > 64) return fail('الباركود طويل جداً');
+            const clash = bc && find('Inventory', i => String(i.Code) !== code && (String(i.Code) === bc || String(i.Barcode || '') === bc));
+            if (clash) return fail('الباركود ' + bc + ' مستخدم للمنتج ' + clash.Product_Name);
+            rec.Barcode = bc;
+        }
+        if (d.Image !== undefined) {
+            const img = String(d.Image || '');
+            if (img && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 90000)) return fail('صورة المنتج غير صالحة أو حجمها كبير');
+            rec.Image = img;
+        }
+        return { code, rec };
+    }
     function cfgValue(key) { const r = byKey('Config', 'Key', key); return r ? r.Value : undefined; }
     /** Quantity on hand of a product in a store (the main store holds what no branch holds). */
     function storeQty(code, store) {
@@ -844,41 +883,9 @@
 
         // ---------------- inventory
         saveProduct(d, B) {
-            const kind = d.Kind && Act.kind(d.Kind).key === d.Kind ? d.Kind : Act.kindOf({ Category: d.Category });
-            let code = String(d.Code === undefined ? '' : d.Code).trim();
-            if (!code) code = Act.nextCode(cache.Inventory, kind);
-            const name = String(d.Product_Name || '').trim() || Act.makeName(Object.assign({}, d, { Kind: kind }));
-            if (!name) return fail('اسم المنتج مطلوب');
-            if (/[\/]/.test(code) || code.length > 64) return fail('الكود لا يقبل الشرطة المائلة /');
-            const exists = byKey('Inventory', 'Code', code), service = !!Act.kind(kind).noStock;
-            const rec = {
-                Code: code, Product_Name: name, Kind: kind, Category: String(d.Category || '').trim() || Act.kind(kind).cat,
-                Cost_Price: service ? 0 : num(d.Cost_Price), Selling_Price: num(d.Selling_Price), Min_Stock: service ? 0 : num(d.Min_Stock)
-            };
-            ['Brand', 'Type', 'Origin', 'Size', 'Volt'].forEach(k => { if (d[k] !== undefined) rec[k] = String(d[k] || '').trim().slice(0, 60); });
-            if (rec.Size && kind === 'tire') rec.Size = Act.shopSize(rec.Size);
-            // quantity: a product already in stock moves by what the user changed, so a sale made meanwhile is not lost
-            if (!exists) rec.Stock = service ? 0 : num(d.Stock);
-            else if (!service && d.Stock !== undefined) {
-                const was = d.Stock_Was === undefined || d.Stock_Was === '' ? num(exists.Stock) : num(d.Stock_Was);
-                if (round2(num(d.Stock) - was)) rec.Stock = FV.increment(round2(num(d.Stock) - was));
-            }
-            if (!exists) rec.Created = B.t;
-            if (d.Wholesale_Price !== undefined) rec.Wholesale_Price = num(d.Wholesale_Price);
-            if (d.Parent !== undefined) rec.Parent = String(d.Parent || '').trim();
-            if (d.Attrs !== undefined) rec.Attrs = String(d.Attrs || '').trim();
-            if (d.Barcode !== undefined) {
-                const bc = String(d.Barcode || '').trim();
-                if (bc.length > 64) return fail('الباركود طويل جداً');
-                const clash = bc && find('Inventory', i => String(i.Code) !== code && (String(i.Code) === bc || String(i.Barcode || '') === bc));
-                if (clash) return fail('الباركود ' + bc + ' مستخدم للمنتج ' + clash.Product_Name);
-                rec.Barcode = bc;
-            }
-            if (d.Image !== undefined) {
-                const img = String(d.Image || '');
-                if (img && (!/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(img) || img.length > 90000)) return fail('صورة المنتج غير صالحة أو حجمها كبير');
-                rec.Image = img;
-            }
+            const x = productRec(d, B.t, cache.Inventory);
+            if (x.success === false) return x;
+            const { code, rec } = x;
             B.set('Inventory', code, rec);
             if (d.Warranty_Months !== undefined || d.Track_Serial !== undefined) {
                 B.set('ProductExtras', code, { Code: code, Warranty_Months: num(d.Warranty_Months), Track_Serial: !!d.Track_Serial });
@@ -1153,7 +1160,7 @@
             return { id, diff };
         },
 
-        // ---------------- prices and opening stock in one screen, ready-made and imported records
+        // ---------------- prices and opening stock in one screen, imported records
         savePrices(d, B, c) {
             const deny = isAdminOnly(c); if (deny) return deny;
             const rows = list(d.rows).slice(0, 400);
@@ -1177,7 +1184,7 @@
             const rows = list(d.rows).slice(0, 200), res = { added: 0, skipped: 0 }, bad = [];
             const when = v => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v || '')); return m ? new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T12:00:00').toISOString() : B.t; };
             if (d.kind === 'products') {
-                const same = p => [Act.kindOf(p), p.Brand, p.Type, p.Origin, p.Size].map(Act.norm).join('|');
+                const same = Act.sameKey;
                 const known = new Set(cache.Inventory.filter(p => p.Brand || p.Size).map(same)), names = new Set(cache.Inventory.map(p => Act.norm(p.Product_Name)));
                 const taken = cache.Inventory.map(p => ({ Code: p.Code }));
                 rows.forEach(r => {
@@ -1584,8 +1591,23 @@
             const s = d.supplierId ? byKey('Suppliers', 'ID', d.supplierId) : { ID: '', Name: 'شراء نقدي' };
             if (!s) return fail('المورد غير موجود');
             if (!s.ID && d.paymentType === 'Credit') return fail('حدد المورد لتسجيل الباقي على حسابه');
-            const items = list(d.items).filter(i => num(i.qty) > 0);
+            const items = list(d.items).filter(i => num(i.qty) > 0), fresh = {};
             if (!items.length) return fail('أضف صنفاً واحداً على الأقل');
+            // a product bought for the first time is created with this invoice (it.make: its brand, size, sale price...)
+            for (const it of items) {
+                if (it.code || !it.make) continue;
+                const goods = ['battery', 'tire'].includes(it.make.Kind), key = goods ? Act.sameKey(it.make) : Act.norm(it.make.Product_Name);
+                const all = cache.Inventory.concat(Object.values(fresh));
+                const same = all.find(p => (goods ? Act.sameKey(p) === key : Act.norm(p.Product_Name) === key && !Act.noStock(p)));
+                if (same) { it.code = String(same.Code); it.name = same.Product_Name; }
+                else {
+                    const x = productRec(Object.assign({ Min_Stock: 1 }, it.make, { Code: '', Stock: 0, Cost_Price: 0 }), B.t, all);
+                    if (x.success === false) return x;
+                    if (Act.noStock(x.rec) || x.rec.Kind === 'scrap') return fail('هذا الصنف لا يُشترى كبضاعة');
+                    fresh[x.code] = x.rec; it.code = x.code; it.name = x.rec.Product_Name;
+                }
+                delete it.make;
+            }
             const rate = d.vat === false || d.vat === 'false' ? 0 : vatRate();
             const subtotal = round2(items.reduce((t, i) => t + num(i.cost) * num(i.qty), 0));
             const vat = round2(subtotal * rate / 100);
@@ -1603,6 +1625,13 @@
             }), false);
             const qtyIn = {};
             items.forEach(it => {
+                const n = fresh[it.code];
+                if (n) {                                                        // nothing in stock before it: its cost is what was paid
+                    n.Cost_Price = avgCost(n, num(it.qty), num(it.cost)); n.Last_Cost = round2(it.cost); n.Stock = round2(num(n.Stock) + num(it.qty));
+                    B.branch(it.code, B.ctx.store, num(it.qty));
+                    if (it.serials && it.serials.length) addSerialRows(B, it.code, it.serials);
+                    return;
+                }
                 const p = byKey('Inventory', 'Code', it.code);
                 if (p && num(it.cost) > 0 && !Act.noStock(p)) {
                     const k = String(it.code), prevQty = num(p.Stock) + (qtyIn[k] || 0);
@@ -1614,6 +1643,7 @@
                 B.stock(it.code, num(it.qty));
                 if (it.serials && it.serials.length) addSerialRows(B, it.code, it.serials);
             });
+            Object.values(fresh).forEach(n => B.set('Inventory', n.Code, n, false));
             if (d.funds !== false) B.cash(-paid);
             if (debt) B.inc('Suppliers', s.ID, 'Balance', debt);
             const codes = items.map(i => String(i.code));

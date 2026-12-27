@@ -1,7 +1,7 @@
 /* =====================================================================
    The trade: what a tire & battery workshop sells, repairs and charges.
    Kinds of products, brands, sizes and how they are written, workshop
-   services, repair and charging stages, and the ready-made product list.
+   services, repair and charging stages.
    Pure data and helpers (no screen, no database): used by the embedded
    server, the screens, the product cards and the public catalog.
    ===================================================================== */
@@ -184,45 +184,10 @@
     ];
     const SCRAP = { Code: 'SCRAP', Product_Name: 'بطارية قديمة (سكراب)', Category: 'سكراب', Kind: 'scrap' };
 
-    // ------------------------------------------------------------------ ready-made product list
-    const B = (brand, type, sizes) => String(sizes).split(',').map(s => ({ Kind: 'battery', Brand: brand, Type: type, Size: s.trim() }));
-    const T = (size, list) => list.split('،').map(x => {
-        const [brand, origin, type] = x.split(':').map(v => v.trim());
-        return { Kind: 'tire', Brand: brand, Origin: origin || '', Size: size, Type: type || '' };
-    });
-    const LIST = [].concat(
-        B('نسر', 'مياه', '150'), B('نسر', 'جافة', '150,200,90,80,70,40'), B('كلورايد', '', '150,100,90,80,70,40'), B('جيرمن', '', '175'),
-        B('جي بي', '', '150,90'), B('يا ساكا', '', '90'), B('اوتولين', '', '200'), B('ادلر', '', '90'),
-        T('توكتوك', 'ميلر:هندي،لونج مارش،فوكس:هندي،بيراميدز،شنابر،سفاري:هندي'),
-        T('12/500', 'فوكس:هندي'),
-        T('13/70/175', 'ويست ليك:تايلندي،لونج لونج:تايلندي،لاسا:تركي،اطلس:تايلندي'),
-        T('13/70/185', 'لونج لونج:صيني،لونج لونج:تايلندي،لاسا:تركي'),
-        T('14/60/185', 'لونج لونج:تايلندي'),
-        T('14/65/185', 'لينج لونج:صيني،لونج لونج:تايلندي'),
-        T('14/70/175', 'لونج لونج:تايلندي،تارازان:تايلندي'),
-        T('14/70/185', 'لينج لونج:صيني،اطلس:تايلندي'),
-        T('14/70/195', 'لونج لونج:تايلندي،فورتين:تايلندي،اطلس:تايلندي،وترفال:تركي'),
-        T('14/75/205', 'جي تي:اندونيسي:خط'),
-        T('14/195', 'هايدا:صيني:سلك،لينج لونج:صيني،لونج لونج:تايلندي،لاسا:تركي،ديستون:تايلندي،بريد جستون،برنكس:تايلندي'),
-        T('15/65/185', 'لاسا:تركي'),
-        T('15/65/195', 'لونج لونج:تايلندي،لانكستر:تايلندي،رودنج:صيني'),
-        T('15/65/205', 'لونج لونج:تايلندي،لانكستر:تايلندي'),
-        T('15/70/225', 'لونج لونج:تايلندي،لونج:صيني،لاسا:تركي'),
-        T('15/195', 'سومونو:تايلندي،لاسا:تركي'),
-        T('15/215', 'ديستون:تايلندي'),
-        T('16/55/205', 'بريد جستون،ويست ليك:تايلندي')
-    );
-    const counters = {};
-    /** Codes are fixed: adding the list twice (or on two devices) never makes duplicates. */
-    const SEED = LIST.map(p => {
-        const k = byKey[p.Kind];
-        counters[p.Kind] = (counters[p.Kind] || k.base) + 1;
-        const o = Object.assign({ Code: String(counters[p.Kind]), Category: k.cat }, p);
-        if (o.Kind === 'battery') o.Volt = '12';
-        o.Product_Name = makeName(o);
-        return o;
-    });
     const seedServices = () => SERVICES.map(([code, name]) => ({ Code: code, Product_Name: name, Kind: 'service', Category: byKey.service.cat }));
+
+    /** Two batteries or two tires with the same key are the same product written twice. */
+    const sameKey = p => [kindOf(p), p.Brand, p.Type, p.Origin, kindOf(p) === 'tire' ? shopSize(p.Size) : p.Size, kindOf(p) === 'battery' && p.Volt && String(p.Volt) !== '12' ? p.Volt : ''].map(norm).join('|');
 
     /** Next free code of a kind: batteries from 1001, tires from 2001, everything else from 3001. */
     function nextCode(items, k) {
@@ -241,8 +206,8 @@
     }
 
     window.Act = {
-        KINDS, BRANDS, ORIGINS, TYPES, VOLTS, SIZES, STAGES, CHARGE_TYPES, SERVICES, SCRAP, SEED, seedServices,
+        KINDS, BRANDS, ORIGINS, TYPES, VOLTS, SIZES, STAGES, CHARGE_TYPES, SERVICES, SCRAP, seedServices,
         latin, norm, plateKey, kindOf, kind, kindOfCat, noStock, parseTire, shopSize, tireMark, rimOf, sizeText, sizeOrder, bySize,
-        makeName, searchText, match, jobKind, stagesOf, stageIndex, isDelivered, voltState, nextCode
+        makeName, searchText, match, jobKind, stagesOf, stageIndex, isDelivered, voltState, sameKey, nextCode
     };
 })();

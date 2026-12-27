@@ -17,7 +17,7 @@ window.CoreMixin = {
     pendingSync: false,     // local writes not yet uploaded (offline)
     authReady: false,
     needsSetup: false,
-    setupForm: { shop: '', username: '', password: '', password2: '', cash: '', seed: true },
+    setupForm: { shop: '', username: '', password: '', password2: '', cash: '' },
     user: { username: '', role: '' },
     currentStore: localStorage.getItem('wsh_store') || 'الرئيسي',
     loginForm: { username: '', password: '' },
@@ -235,7 +235,7 @@ window.CoreMixin = {
         this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
         if (res && res.success) {
             this.needsSetup = false;
-            this.setupForm = { shop: '', username: '', password: '', password2: '', cash: '', seed: true };
+            this.setupForm = { shop: '', username: '', password: '', password2: '', cash: '' };
             this._beginSession(res.user);
             this.showToast('تم إعداد النظام بنجاح — مرحباً بك');
         } else this.showToast((res && res.error) || 'تعذر إعداد النظام', 'error');
