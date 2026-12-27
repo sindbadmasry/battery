@@ -312,7 +312,7 @@
 
     // ---------------- the collections a device follows, and up to when its copy of each is complete (at) with how many records (n)
     const GROUPS = ['Records', 'Private', 'Users'], MARGIN = 10 * 60000;
-    let syncAdmin = false, syncGen = 0, onErrorCb = null, shopUnsub = null, asleep = false, auditOn = false;
+    let syncAdmin = false, syncGen = 0, onErrorCb = null, shopUnsub = null, meUnsub = null, asleep = false, auditOn = false;
     let marks = {}, markTimer = null, unsent = [];
     const dirty = new Set();
     const watched = g => GROUPS.includes(g) && (g !== 'Private' || syncAdmin);
@@ -431,7 +431,7 @@
         });
         setTimeout(() => { if (!through && gen === syncGen) { leftover = true; emit(); } }, 300);
     }
-    function startSync(isAdmin, cb, onError) {
+    function startSync(isAdmin, cb, onError, uid) {
         init();
         stopSync();
         onDataCb = cb; onErrorCb = onError; syncAdmin = !!isAdmin; asleep = false;
@@ -450,6 +450,14 @@
             }, err => { if (err && err.code === 'permission-denied' && attempt < 6 && onDataCb) setTimeout(() => { if (onDataCb) watchShop(attempt + 1); }, 700 * (attempt + 1)); });
         };
         watchShop(0);
+        // the user's own record: once an account is stopped the list of users is closed to it, and this is how its device knows
+        const watchMe = attempt => {
+            meUnsub = docAt('Users', uid).onSnapshot(d => {
+                if (!onDataCb || !d.exists || d.metadata.fromCache || !rows.Users) return;
+                put('Users', d); rebuild('Users'); emit();
+            }, err => { if (err && err.code === 'permission-denied' && attempt < 6 && onDataCb) setTimeout(() => { if (onDataCb) watchMe(attempt + 1); }, 700 * (attempt + 1)); });
+        };
+        if (uid && !window.LOCAL_MODE) watchMe(0);
     }
     /** Once in a while the platform owner's list learns that the workshop is in use. */
     let seenAt = 0;
@@ -474,7 +482,7 @@
     }
     function stopSync() {
         closeAll();
-        if (shopUnsub) { try { shopUnsub(); } catch (e) { } shopUnsub = null; }
+        [shopUnsub, meUnsub].forEach(u => { if (u) try { u(); } catch (e) { } }); shopUnsub = meUnsub = null;
         onDataCb = null; onErrorCb = null; shopDoc = null;
     }
 

@@ -164,7 +164,7 @@ window.CoreMixin = {
             if (table === 'account') return this._kick('هذا الحساب موقوف، راجع المدير');
             if (this.loadingData) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
             if (!warned) { warned = true; this.showToast('تعذر تحميل البيانات: ' + msg, 'error'); }
-        });
+        }, this.user.uid);
     },
     /** Data is live; this only refreshes the "last sync" mark (kept for the refresh buttons). */
     fetchData() { if (this.isOnline && !this.pendingSync) this.lastSync = new Date(); },
