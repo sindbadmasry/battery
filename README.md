@@ -74,7 +74,7 @@ npx http-server -p 8080 -c-1
 
 ## النشر على الإنترنت
 
-**GitHub Pages** (بعد دمج الفرع في `main`):
+**GitHub Pages:**
 
 1. من صفحة المستودع: ‏**Settings** ← ‏**Pages**.
 2. في **Source** اختر `Deploy from a branch`.
