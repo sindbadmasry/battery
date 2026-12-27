@@ -29,8 +29,42 @@
         'auth/invalid-credential': 'البريد أو كلمة المرور غير صحيحة', 'auth/invalid-login-credentials': 'البريد أو كلمة المرور غير صحيحة', 'auth/wrong-password': 'البريد أو كلمة المرور غير صحيحة', 'auth/user-not-found': 'البريد أو كلمة المرور غير صحيحة',
         'auth/invalid-email': 'اكتب بريد إلكتروني صحيح', 'auth/email-already-in-use': 'الاسم أو البريد مسجل بالفعل', 'auth/weak-password': 'كلمة المرور 6 أحرف على الأقل', 'auth/too-many-requests': 'محاولات كثيرة: انتظر قليلاً',
         'auth/network-request-failed': 'لا يوجد اتصال بالإنترنت', 'auth/operation-not-allowed': 'فعّل Email/Password من Firebase › Authentication › Sign-in method',
-        'permission-denied': 'قاعدة البيانات رفضت العملية: تأكد إن ملف firestore.rules منشور', 'unavailable': (e && e.message) || 'تعذر الاتصال بقاعدة البيانات'
-    })[(e && e.code) || ''] || (e && e.message) || String(e);
+        'auth/configuration-not-found': 'تسجيل الدخول لم يُفعّل في المشروع: Firebase › Authentication › Get started',
+        'permission-denied': 'قاعدة البيانات رفضت العملية: تأكد إن ملف firestore.rules منشور', 'unavailable': /[\u0600-\u06FF]/.test((e && e.message) || '') ? e.message : 'قاعدة البيانات لا ترد: راجع الاتصال بالإنترنت'
+    })[(e && e.code) || ''] || (/api-key/.test((e && e.code) || '') ? 'المفتاح apiKey في إعدادات Firebase غير صحيح' : (e && e.message) || String(e));
+
+    // ---------------- is the Firebase project ready?
+    const STEPS = { config: 'إعدادات المشروع', auth: 'تسجيل الدخول', db: 'قاعدة البيانات', rules: 'قواعد الأمان' };
+    /** What the project still lacks, asked over plain HTTPS because the SDK reports most of it as "offline".
+        Returns [{ key, title, ok, text, link }]; ok: true | false | null (no clear answer, or it waits for the step before it). */
+    async function checkProject() {
+        const c = window.FIREBASE_CONFIG, page = 'https://console.firebase.google.com/project/' + c.projectId + '/';
+        const accounts = emulator ? 'http://' + emulator + ':9099/identitytoolkit.googleapis.com/v1/' : 'https://identitytoolkit.googleapis.com/v1/';
+        const docs = (emulator ? 'http://' + emulator + ':8080' : 'https://firestore.googleapis.com') + '/v1/projects/' + c.projectId + '/databases/(default)/documents/';
+        const ask = async (url, body) => {
+            const stop = new AbortController(), timer = setTimeout(() => stop.abort(), 9000);
+            try {
+                const r = await fetch(url + '?key=' + encodeURIComponent(c.apiKey), Object.assign({ signal: stop.signal, cache: 'no-store' }, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {}));
+                const e = ((await r.json().catch(() => ({}))) || {}).error || {};
+                return { http: r.status, why: (e.details || []).map(d => d.reason).filter(Boolean).join(' '), said: String(e.message || '') };
+            } catch (e) { return { http: 0, why: '', said: '' }; } finally { clearTimeout(timer); }
+        };
+        // an account nobody has, the document every visitor may read, and one that the published rules hide from everybody
+        const [a, d, o] = await Promise.all([ask(accounts + 'accounts:signInWithPassword', { email: Sub.emailFor('000000', 'check'), password: 'not-a-password', returnSecureToken: true }), ask(docs + 'Platform/setup'), ask(docs + 'Check/open')]);
+        const has = (x, re) => re.test(x.why + ' ' + x.said), OFF = /SERVICE_DISABLED|has not been used|it is disabled/i, denied = x => x.http === 403 && !x.why, read = x => x.http === 200 || (x.http === 404 && /^Document .*not found/i.test(x.said));
+        const out = [], step = (key, ok, text, link) => out.push({ key, title: STEPS[key], ok, text: ok === true ? '' : text || '', link: /^https/.test(link) ? link : page + link });
+        const badKey = [a, d].some(x => has(x, /API_KEY_INVALID|API key not valid|API key expired|API_KEY_EXPIRED/i)), blocked = [a, d].some(x => has(x, /REFERRER_BLOCKED|API_KEY_SERVICE_BLOCKED|referer/i));
+        const enabled = has(a, /INVALID_LOGIN_CREDENTIALS|EMAIL_NOT_FOUND|INVALID_PASSWORD|TOO_MANY_ATTEMPTS/), unset = has(a, /CONFIGURATION_NOT_FOUND/) || has(a, OFF), shut = has(a, /PASSWORD_LOGIN_DISABLED|OPERATION_NOT_ALLOWED/);
+        if (badKey) step('config', false, 'المفتاح apiKey غير صحيح: انسخ كود الإعداد من جديد من General › Your apps، وضعه في js/firebase-config.js', 'settings/general');
+        else if (blocked) step('config', false, 'المفتاح مسموح لمواقع أو خدمات معينة: أضف عنوان الموقع ده في Browser key', 'https://console.cloud.google.com/apis/credentials?project=' + c.projectId);
+        else step('config', enabled || unset || shut ? true : null, '', 'settings/general');
+        step('auth', enabled ? true : unset || shut ? false : null, unset ? 'اضغط Get started، ومن Sign-in method افتح Email/Password وفعّل أول اختيار ثم Save' : shut ? 'من Sign-in method افتح Email/Password وفعّل أول اختيار ثم Save' : '', 'authentication/providers');
+        const old = has(d, /Datastore Mode/i), none = has(d, /does not exist/i) || has(d, OFF), there = read(d) || denied(d);
+        step('db', there ? true : old || none ? false : null, old ? 'القاعدة بنظام Datastore والبرنامج يحتاج Firestore: اعمل مشروع جديد' : none ? 'اضغط Create database: النوع Standard، والاسم (default)، ومكان قريب من عملائك، وابدأ بـ Production mode' : '', 'firestore');
+        step('rules', read(d) && denied(o) ? true : denied(d) || (read(d) && read(o)) ? false : null,
+            denied(d) ? 'قواعد البرنامج غير منشورة: انسخها، وافتح الصفحة، وامسح الموجود والصقها، ثم Publish' : read(o) ? 'القواعد الحالية مفتوحة لأي شخص: انسخ قواعد البرنامج والصقها مكانها، ثم Publish' : none ? 'بعد إنشاء قاعدة البيانات' : '', 'firestore/rules');
+        return out;
+    }
     const blankShop = () => ({ name: '', phone: '', username: 'admin', password: '', plan: '', months: '', days: 14, amount: '', method: '', ref: '' });
     /** Easy to read out, hard to guess: no letters that look alike. */
     function newPassword() { const a = 'abcdefghjkmnpqrstuvwxyz23456789'; return Array.from(crypto.getRandomValues(new Uint32Array(8)), n => a[n % a.length]).join(''); }
@@ -39,7 +73,7 @@
     window.platformApp = () => ({
         U, Sub,
         localMode: !!window.LOCAL_MODE,
-        /** wait | setup (nobody runs the platform yet) | login | in */
+        /** wait | check (the Firebase project lacks something) | setup (nobody runs the platform yet) | login | in */
         gate: 'wait', gateNote: '',
         me: { uid: '', email: '' },
         f: { name: 'الورشة', email: '', password: '', password2: '', phone: '' },
@@ -63,8 +97,26 @@
                 if (u && (await db.collection('PlatformAdmins').doc(u.uid).get()).exists) return this.enter(u);
                 const done = (await db.collection('Platform').doc('setup').get()).exists;
                 if (u && done) { await auth.signOut(); this.gateNote = 'هذا الحساب ليس من إدارة المنصة'; }
+                if (!done && await this.lacking()) return;
                 this.gate = done ? 'login' : 'setup';
-            } catch (e) { this.gate = 'login'; this.gateNote = errText(e); }
+            } catch (e) { if (!(await this.lacking())) { this.gate = 'login'; this.gateNote = errText(e); } }
+        },
+        // ---------------- the Firebase project before the first run
+        steps: [], checking: false, project: (window.FIREBASE_CONFIG || {}).projectId || '',
+        /** Shows what the project still lacks. False when nothing is known to be missing. */
+        async lacking() {
+            if (this.localMode) return false;
+            this.checking = true;
+            this.steps = await checkProject().catch(() => []);
+            this.checking = false;
+            if (!this.steps.some(x => x.ok === false)) return false;
+            this.gate = 'check';
+            return true;
+        },
+        async recheck() { if (!(await this.lacking())) location.reload(); },
+        async copyRules() {
+            const text = await fetch('firestore.rules', { cache: 'no-store' }).then(r => (r.ok ? r.text() : '')).catch(() => '');
+            if (/rules_version/.test(text)) this.copy(text); else this.toast('تعذر فتح الملف: انسخه من firestore.rules في المستودع', 'error');
         },
         async run(fn) {
             if (this.busy) return false;

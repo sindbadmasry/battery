@@ -18,6 +18,7 @@
     const readJson = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
     const validConfig = c => !!(c && typeof c === 'object' && /^[a-z0-9-]{4,40}$/.test(String(c.projectId || '')) && String(c.apiKey || '').length > 10);
     const fixed = validConfig(window.FIREBASE_CONFIG);      // written in js/firebase-config.js: every device uses it
+    const noKey = !fixed && String((window.FIREBASE_CONFIG || {}).projectId || '');          // the project is written there, its key is not yet
     if (!fixed) { const c = readJson(CFG_KEY); window.FIREBASE_CONFIG = validConfig(c) ? c : null; }
     const cloud = !!window.FIREBASE_CONFIG;
     // another database than the last time (connected, disconnected, a new project): the session and the workshop remembered belong to that one
@@ -422,7 +423,7 @@
     }
 
     window.LocalDB = {
-        cloud, fixed, parseConfig,
+        cloud, fixed, noKey, parseConfig,
         get volatile() { return volatile; },
         /** Connect this device to a Firebase project (null: back to local mode). The page must be reloaded. */
         setConfig(c) { if (c) localStorage.setItem(CFG_KEY, JSON.stringify(c)); else localStorage.removeItem(CFG_KEY); },

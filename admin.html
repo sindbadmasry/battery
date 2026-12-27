@@ -29,6 +29,26 @@
     <template x-if="gate !== 'in'">
         <div class="o-login">
             <div class="o-login-card text-center" x-show="gate === 'wait'"><i class="fa-solid fa-spinner fa-spin fs-3 text-brand"></i></div>
+            <div class="o-login-card" x-show="gate === 'check'" x-cloak data-gate="check">
+                <div class="o-login-logo"><i class="fa-solid fa-list-check"></i></div>
+                <h2 class="text-center fs-4">تجهيز مشروع Firebase</h2>
+                <p class="text-center text-muted small mb-2">المشروع <b class="ltr" x-text="project"></b> لسه ناقص. اعمل اللي عليه علامة حمراء بالترتيب، وارجع هنا افحص من جديد.</p>
+                <template x-for="x in steps" :key="x.key">
+                    <div class="p-step" :class="x.ok === true ? 'done' : x.ok === false ? 'todo' : ''" :data-step="x.key">
+                        <i class="fa-solid" :class="x.ok === true ? 'fa-circle-check' : x.ok === false ? 'fa-circle-xmark' : 'fa-circle-question'"></i>
+                        <div class="flex-1">
+                            <b x-text="x.title"></b>
+                            <p x-show="x.text" x-text="x.text"></p>
+                            <p x-show="x.key === 'rules' && x.ok === false"><b>انتبه:</b> لو برنامج تاني شغال على نفس المشروع هيقف بعد النشر. اعمل مشروع جديد للورشة.</p>
+                            <div class="d-flex flex-wrap gap-2 mt-1" x-show="x.ok === false">
+                                <button type="button" class="btn btn-primary btn-sm" x-show="x.key === 'rules'" @click="copyRules()" data-copy-rules><i class="fa-regular fa-copy"></i> نسخ القواعد</button>
+                                <a class="btn btn-secondary btn-sm" :href="x.link" target="_blank" rel="noopener"><i class="fa-solid fa-arrow-up-right-from-square"></i> افتح الصفحة</a>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+                <button type="button" class="btn btn-primary btn-lg btn-block mt-3" :disabled="checking" @click="recheck()" data-recheck><i class="fa-solid" :class="checking ? 'fa-spinner fa-spin' : 'fa-rotate'"></i> افحص من جديد</button>
+            </div>
             <form class="o-login-card" x-show="gate === 'login'" x-cloak @submit.prevent="signIn()" data-gate="login">
                 <div class="o-login-logo"><i class="fa-solid fa-layer-group"></i></div>
                 <h2 class="text-center fs-4">إدارة المنصة</h2>
@@ -46,6 +66,7 @@
                 <h2 class="text-center fs-4">أول تشغيل للمنصة</h2>
                 <p class="text-center text-muted small mb-2">أنشئ حسابك كصاحب البرنامج. بعدها الورش تقدر تسجل، وتديرها كلها من هنا.</p>
                 <div class="o-alert info" x-show="localMode">معاينة على هذا الجهاز: لم تُربط قاعدة البيانات السحابية بعد.</div>
+                <div class="o-alert warning mt-2" x-show="localMode && LocalDB.noKey" data-no-key>المشروع <b class="ltr" x-text="LocalDB.noKey"></b> ناقصه المفتاح: انسخ <b class="ltr">Web API Key</b> من <a :href="'https://console.firebase.google.com/project/' + LocalDB.noKey + '/settings/general'" target="_blank" rel="noopener">صفحة الإعدادات</a> وضعه في <span class="ltr">js/firebase-config.js</span>.</div>
                 <label for="s-name">اسم البرنامج</label>
                 <input id="s-name" class="o-input o-boxed" x-model="f.name" required>
                 <label for="s-mail">بريدك الإلكتروني</label>

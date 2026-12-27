@@ -58,6 +58,7 @@
                 <h2 class="text-center fs-4">الورشة</h2>
                 <p class="text-center text-muted mb-3">إطارات • بطاريات • صيانة • شحن</p>
                 <div class="o-alert warning mb-2" x-show="gateNote" x-text="gateNote" x-cloak data-gate-note></div>
+                <div class="o-alert warning mb-2" x-show="plat.Unready" x-cloak data-unready>البرنامج لسه ما اتجهزش على السحابة. لو أنت صاحب البرنامج <a href="admin.html">افتح لوحة المنصة</a> وكمّل التجهيز.</div>
                 <div class="o-alert info mb-2" x-show="gateUnsent" x-cloak><i class="fa-solid fa-cloud-arrow-up"></i> <span x-text="gateUnsent ? 'على الجهاز ده عمليات لسه ما اترفعتش باسم «' + gateUnsent.username + '». ادخل بنفس الحساب عشان تترفع.' : ''"></span></div>
                 <template x-if="knownShop">
                     <div class="o-gate-shop"><i class="fa-solid fa-store"></i><span class="flex-1"><b x-text="knownShop.name || 'ورشتك'"></b><small x-text="'كود الورشة ' + knownShop.code"></small></span><button type="button" class="btn btn-link btn-sm" @click="knownShop = null; loginForm = { shop: '', username: '', password: '' }">ورشة أخرى</button></div>
@@ -87,6 +88,7 @@
                 <h2 class="text-center fs-4">حساب لورشة جديدة</h2>
                 <p class="text-center text-muted mb-3 small" x-text="localMode ? 'معاينة على هذا الجهاز: جرّب كل شاشات البرنامج قبل ربط قاعدة البيانات.' : 'تجربة مجانية ' + plat.Trial_Days + ' يوم بكل الخصائص، وبعدها تختار الباقة.'"></p>
                 <div class="o-alert warning" x-show="plat.Signup === false" x-cloak>التسجيل من هنا مقفول حالياً: كلّم الدعم يفتح لك حساب.</div>
+                <div class="o-alert warning mb-2" x-show="plat.Unready" x-cloak>البرنامج لسه ما اتجهزش على السحابة. لو أنت صاحب البرنامج <a href="admin.html">افتح لوحة المنصة</a> وكمّل التجهيز.</div>
                 <div class="o-alert info" x-show="gateMove && plat.Signup !== false" x-cloak data-gate-move><i class="fa-solid fa-cloud-arrow-up"></i> البرنامج اتربط بالسحابة. افتح حساب الورشة هنا مرة واحدة، وبعدها بزرار واحد تنقل كل اللي سجلته على الجهاز ده.</div>
                 <div x-show="plat.Signup !== false">
                     <label for="st-shop">اسم الورشة</label>

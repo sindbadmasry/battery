@@ -1,16 +1,18 @@
 /* =====================================================================
    إعدادات قاعدة البيانات السحابية (Firebase) — الخطوات في FIREBASE_SETUP.md
 
-   null = وضع المعاينة: البيانات على هذا الجهاز فقط.
-
    مشروع Firebase واحد للبرنامج كله، وكل الورش المشتركة بداخله وكل ورشة
-   معزولة عن غيرها. ضع هنا إعداداته (Project settings › Your apps › Config):
+   معزولة عن غيرها.
 
-   window.FIREBASE_CONFIG = {
-       apiKey: '...', authDomain: '...', projectId: '...',
-       storageBucket: '...', messagingSenderId: '...', appId: '...'
-   };
+   apiKey: من صفحة المشروع › Project settings › General › Web API Key.
+   ليس كلمة سر: كل موقع يستخدم Firebase يرسله للمتصفح، والحماية من
+   قواعد الأمان (firestore.rules).
 
-   مهم: مشروع جديد، وليس مشروع محل الموبايلات: قواعد الأمان هنا مختلفة.
+   طالما apiKey فارغ يعمل البرنامج في وضع المعاينة: البيانات على هذا
+   الجهاز فقط.
    ===================================================================== */
-window.FIREBASE_CONFIG = null;
+window.FIREBASE_CONFIG = {
+    apiKey: '',
+    authDomain: 'korasat-hesabat.firebaseapp.com',
+    projectId: 'korasat-hesabat'
+};

@@ -23,6 +23,12 @@
 .p-plan { display: grid; grid-template-columns: minmax(0, 1fr) 70px 90px 90px 32px; gap: 8px; align-items: center; }
 .p-plan.head { font-size: 12px; color: var(--o-muted); font-weight: 600; }
 .o-dialog h4 .badge { margin-inline-start: 6px; vertical-align: middle; }
+/* what the Firebase project still lacks */
+.p-step { display: flex; gap: 10px; padding: 10px 0; border-top: 1px solid var(--o-border-light); font-size: 13px; }
+.p-step > i { margin-top: 3px; font-size: 16px; color: var(--o-muted); }
+.p-step.done > i { color: var(--o-success); }
+.p-step.todo > i { color: var(--o-danger); }
+.p-step p { margin: 2px 0 0; color: var(--o-text); line-height: 1.7; }
 @media (max-width: 767.98px) {
     .p-main { padding: 10px; }
     .p-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }

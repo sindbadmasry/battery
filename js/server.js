@@ -100,12 +100,13 @@
             'auth/email-already-in-use': 'اسم المستخدم مسجل بالفعل',
             'auth/weak-password': 'كلمة المرور ضعيفة (6 أحرف على الأقل)',
             'auth/operation-not-allowed': 'تسجيل الدخول بالبريد وكلمة المرور غير مفعّل في مشروع Firebase',
+            'auth/configuration-not-found': 'تسجيل الدخول لم يُفعّل بعد في مشروع Firebase (Authentication)',
             'auth/requires-recent-login': 'لأسباب أمنية سجّل الخروج ثم الدخول مرة أخرى قبل تغيير كلمة المرور',
             'permission-denied': 'لا تملك صلاحية تنفيذ هذه العملية',
             'unavailable': 'تعذر الاتصال بقاعدة البيانات',
             'resource-exhausted': 'تم تجاوز الحد المسموح من قاعدة البيانات مؤقتاً'
         };
-        return map[code] || (e && e.message) || String(e);
+        return map[code] || (/api-key/.test(code) ? 'إعدادات Firebase غير صحيحة (apiKey)' : (e && e.message) || String(e));
     }
 
     // ------------------------------------------------------------------ init
@@ -183,9 +184,9 @@
     /** What the platform owner decided: trial days, plans and prices, support phone (readable before signing in). */
     async function platform() {
         init();
-        let s = {};
-        try { const d = await db.collection('Platform').doc('settings').get(); if (d.exists) s = d.data(); } catch (e) { /* offline, or not saved yet */ }
-        const p = Object.assign({}, Sub.DEFAULTS, s);
+        let s = {}, unready = false;                                         // unready: nobody has opened the platform's page yet
+        try { const d = await db.collection('Platform').doc('settings').get(); if (d.exists) s = d.data(); else unready = !window.LOCAL_MODE && !d.metadata.fromCache; } catch (e) { unready = e.code === 'permission-denied'; }
+        const p = Object.assign({}, Sub.DEFAULTS, s, { Unready: unready });
         if (!Array.isArray(p.Plans)) p.Plans = Sub.DEFAULTS.Plans;
         return p;
     }
