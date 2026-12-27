@@ -2371,7 +2371,7 @@
                                                             <button x-show="feat('variants') && forms.product._editing && variantsOf(forms.product).length > 1" :class="tab === 'variants' ? 'active' : ''" @click="tab = 'variants'">مقاسات الصنف <span class="badge badge-brand" x-text="variantsOf(forms.product).length"></span></button>
                                                         </div>
                                                         <div class="o-notebook-content o-inner-group cols-2" x-show="tab === 'stock'">
-                                                            <div class="o-field-row"><label class="o-field-label">الكمية الحالية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="forms.product.Stock" data-product-stock></div></div>
+                                                            <div class="o-field-row"><label class="o-field-label">الكمية الحالية</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="forms.product.Stock" data-product-stock placeholder="0"><small class="text-muted d-block" x-show="!forms.product._editing">الموجود عندك فعلاً الآن. لو لسه هتشتريه سيبها فاضية وسجّل فاتورة شراء.</small></div></div>
                                                             <div class="o-field-row"><label class="o-field-label">حد إعادة الطلب</label><div class="o-field-value"><input type="number" min="0" class="o-input" x-model.number="forms.product.Min_Stock"></div></div>
                                                         </div>
                                                         <div class="o-notebook-content" x-show="tab === 'serial'">
@@ -3258,10 +3258,10 @@
                                                         <div class="o-form-title"><label>طلب عرض سعر / أمر شراء</label><h1 x-text="forms.po._key ? 'تعديل ' + forms.po._key : 'جديد'"></h1></div>
                                                         <div class="o-inner-group cols-2">
                                                             <div><div class="o-field-row"><label class="o-field-label">المورد</label><div class="o-field-value">
-                                                                <select class="o-select" :class="!forms.po.supplierId ? 'o-required' : ''" x-model="forms.po.supplierId">
+                                                                <div class="d-flex gap-1 align-items-center"><select class="o-select" :class="!forms.po.supplierId ? 'o-required' : ''" x-model="forms.po.supplierId">
                                                                     <option value="">-- اختر المورد --</option>
                                                                     <template x-for="s in (data.Suppliers || [])" :key="s.ID"><option :value="s.ID" x-text="s.Name" :selected="s.ID == forms.po.supplierId"></option></template>
-                                                                </select></div></div></div>
+                                                                </select><button type="button" class="btn btn-light btn-icon btn-sm" @click="openSupplierDialog()" title="مورد جديد"><i class="fa-solid fa-plus"></i></button></div></div></div></div>
                                                             <div><div class="o-field-row"><label class="o-field-label">الاستلام المتوقع</label><div class="o-field-value"><input type="date" class="o-input" x-model="forms.po.expected"></div></div></div>
                                                         </div>
                                                         <div class="o-notebook">
@@ -3360,10 +3360,13 @@
                                                     <div class="o-form-title"><label>فاتورة مشتريات</label><h1>جديدة</h1></div>
                                                     <div class="o-inner-group cols-2">
                                                         <div><div class="o-field-row"><label class="o-field-label">المورد</label><div class="o-field-value">
-                                                            <select class="o-select" :class="!forms.purchase.supplierId ? 'o-required' : ''" x-model="forms.purchase.supplierId">
-                                                                <option value="">-- اختر المورد --</option>
+                                                            <div class="d-flex gap-1 align-items-center">
+                                                            <select class="o-select" :class="!forms.purchase.supplierId && forms.purchase.paymentType === 'Credit' ? 'o-required' : ''" x-model="forms.purchase.supplierId" data-pur-supplier>
+                                                                <option value="" x-text="forms.purchase.paymentType === 'Credit' ? '-- اختر المورد --' : 'بدون مورد (شراء نقدي)'"></option>
                                                                 <template x-for="s in (data.Suppliers || [])" :key="s.ID"><option :value="s.ID" x-text="s.Name" :selected="s.ID == forms.purchase.supplierId"></option></template>
-                                                            </select></div></div></div>
+                                                            </select>
+                                                            <button type="button" class="btn btn-light btn-icon btn-sm" @click="openSupplierDialog()" title="مورد جديد" data-pur-newsup><i class="fa-solid fa-plus"></i></button>
+                                                            </div></div></div></div>
                                                         <div><div class="o-field-row"><label class="o-field-label">التاريخ</label><div class="o-field-value"><input type="date" class="o-input" x-model="forms.purchase.date"></div></div></div>
                                                     </div>
                                                     <div class="o-notebook">
@@ -3396,6 +3399,7 @@
                                                                         <button class="o-dropdown-item justify-content-between" @click="addPurItem(p)"><span x-text="p.Product_Name"></span><span class="text-muted small ltr" x-text="p.Code"></span></button>
                                                                     </template>
                                                                 </div>
+                                                                <p class="small text-muted mt-1 mb-0" x-show="forms.purchase.search.trim() && !purFiltered.length">الصنف ده مش متسجل. <a href="#" @click.prevent="newProduct()">سجّله كمنتج جديد</a> وارجع للفاتورة، أو اشتريه مباشرة من <a href="#" @click.prevent="openQuick('buy')">إضافة بضاعة</a>.</p>
                                                             </div>
                                                             <div class="o-inner-group cols-2 mt-3">
                                                                 <div>
@@ -4700,7 +4704,7 @@
                         <thead><tr><th>الصنف</th><th class="o-num-cell">المشترى</th><th class="o-num-cell">المتاح</th><th class="o-num-cell">سعر الشراء</th><th class="o-num-cell" style="width:100px">المرتجع</th></tr></thead>
                         <tbody><template x-for="l in purRetForm.lines" :key="l.code"><tr><td x-text="l.name"></td><td class="o-num-cell" x-text="l.bought"></td><td class="o-num-cell" x-text="l.max"></td><td class="o-num-cell" x-text="U.money(l.cost)"></td><td><input type="number" min="0" :max="l.max" class="o-input text-end" x-model.number="l.qty" :disabled="!l.max"></td></tr></template></tbody>
                     </table></div>
-                    <div class="o-field-row mt-2"><label class="o-field-label">طريقة الاسترداد</label><div class="o-field-value"><select class="o-select" x-model="purRetForm.refundMethod"><option value="Debt" :selected="purRetForm.refundMethod === 'Debt'">خصم من حساب المورد</option><option value="Cash" :selected="purRetForm.refundMethod === 'Cash'">استرداد نقدي للدرج</option></select></div></div>
+                    <div class="o-field-row mt-2"><label class="o-field-label">طريقة الاسترداد</label><div class="o-field-value"><select class="o-select" x-model="purRetForm.refundMethod" :disabled="!purRetForm.supplier"><option value="Debt" :selected="purRetForm.refundMethod === 'Debt'">خصم من حساب المورد</option><option value="Cash" :selected="purRetForm.refundMethod === 'Cash'">استرداد نقدي للدرج</option></select></div></div>
                     <div class="o-field-row"><label class="o-field-label">السبب</label><div class="o-field-value"><input class="o-input" x-model="purRetForm.reason"></div></div>
                     <div class="o-totals"><table><tr class="grand"><td>قيمة المرتجع</td><td x-text="U.money(purRetTotal)"></td></tr></table></div>
                 </div>

@@ -587,7 +587,12 @@
             const f = this.supForm;
             if (!f.name.trim()) return this.showToast('اسم المورد مطلوب', 'error');
             const res = await this.callApi('saveSupplier', { id: f.id || undefined, name: f.name, phone: f.phone });
-            if (res && res.success) { this.closeDialog(); this.showToast(f.id ? 'تم تحديث المورد' : 'تمت إضافة المورد'); }
+            if (res && res.success) {
+                this.closeDialog(); this.showToast(f.id ? 'تم تحديث المورد' : 'تمت إضافة المورد');
+                // opened from a new invoice or purchase order: it is the supplier of that document
+                const e = this.current;
+                if (!f.id && e && e.kind === 'form' && !e.key && ['purchase', 'po'].includes(e.form) && this.forms[e.form]) this.$nextTick(() => { this.forms[e.form].supplierId = res.id; });
+            }
             else this.showToast((res && res.error) || 'تعذر الحفظ', 'error');
         },
         supPayForm: { supplierId: '', name: '', amount: '', method: 'Cash', walletName: '', note: '' },
@@ -682,7 +687,7 @@
         // =================================================================
         // Purchase returns (to the supplier)
         // =================================================================
-        purRetForm: { purchaseId: '', lines: [], refundMethod: 'Debt', reason: '' },
+        purRetForm: { purchaseId: '', supplier: '', lines: [], refundMethod: 'Debt', reason: '' },
         purReturnedQty(p, code) {
             return U.sum((this.data.PurchaseReturns || []).filter(r => String(r.Purchase_ID) === String(p.ID)), r => U.sum(U.parseJSON(r.Items_JSON, []), it => String(it.code) === String(code) ? it.qty : 0));
         },
@@ -690,7 +695,7 @@
         openPurchaseReturn(p) {
             const lines = U.parseJSON(p.Items || p.Items_JSON, []).map(it => ({ code: it.code, name: it.name || (this.invByCode(it.code) || {}).Product_Name || it.code, cost: U.num(it.cost), bought: U.num(it.qty), max: Math.max(0, U.num(it.qty) - this.purReturnedQty(p, it.code)), qty: 0 }));
             if (!lines.some(l => l.max > 0)) return this.showToast('تم إرجاع كل أصناف هذه الفاتورة', 'warning');
-            this.purRetForm = { purchaseId: p.ID, lines, refundMethod: p.Payment_Type === 'Credit' ? 'Debt' : 'Cash', reason: '' };
+            this.purRetForm = { purchaseId: p.ID, supplier: p.Supplier_ID || '', lines, refundMethod: p.Payment_Type === 'Credit' ? 'Debt' : 'Cash', reason: '' };
             this.openDialog('purReturn');
         },
         get purRetTotal() { return U.sum(this.purRetForm.lines, l => U.num(l.qty) * U.num(l.cost)); },

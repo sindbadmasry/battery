@@ -142,7 +142,7 @@
         onProductCodeInput() { const f = this.forms.product; if (f && !f._editing && f._autoBarcode) f.Barcode = this.autoBarcode(f.Code); },
         _productDraft(rec, kind) {
             const k = rec ? Act.kindOf(rec) : (kind || 'battery');
-            const d = rec ? { ...rec, Kind: k } : { Kind: k, Category: Act.kind(k).cat, Code: this.nextProductCode(k), Product_Name: '', Cost_Price: '', Selling_Price: '', Wholesale_Price: '', Stock: Act.kind(k).noStock ? 0 : 1, Min_Stock: 1 };
+            const d = rec ? { ...rec, Kind: k } : { Kind: k, Category: Act.kind(k).cat, Code: this.nextProductCode(k), Product_Name: '', Cost_Price: '', Selling_Price: '', Wholesale_Price: '', Stock: '', Min_Stock: 1 };
             ['Brand', 'Type', 'Origin', 'Size', 'Volt'].forEach(x => { if (d[x] === undefined) d[x] = ''; });
             if (!rec) { d.Barcode = this.autoBarcode(d.Code); d._autoBarcode = true; if (k === 'battery') d.Volt = '12'; } else d.Barcode = rec.Barcode || '';
             d._key = rec ? rec.Code : null;
@@ -159,7 +159,7 @@
             const f = this.forms.product;
             f.Kind = k;
             if (Act.kindOfCat(f.Category) || !f.Category) f.Category = Act.kind(k).cat;
-            if (!f._editing) { f.Code = this.nextProductCode(k); if (f._autoBarcode) f.Barcode = this.autoBarcode(f.Code); if (Act.kind(k).noStock) f.Stock = 0; else if (!f.Stock) f.Stock = 1; }
+            if (!f._editing) { f.Code = this.nextProductCode(k); if (f._autoBarcode) f.Barcode = this.autoBarcode(f.Code); if (Act.kind(k).noStock) f.Stock = ''; }
             if (k === 'battery' && !f.Volt) f.Volt = '12';
             this.refreshProductName();
         },
@@ -794,7 +794,7 @@
         },
         async savePurchase() {
             const f = this.forms.purchase;
-            if (!f.supplierId) return this.showToast('يرجى تحديد المورد أولاً', 'error');
+            if (!f.supplierId && f.paymentType === 'Credit') return this.showToast('حدد المورد لتسجيل الباقي على حسابه', 'error');
             if (!f.items.length) return this.showToast('يجب إضافة صنف واحد على الأقل', 'error');
             if (f.paymentType === 'Credit' && U.num(f.paidAmount) >= this.purTotal) return this.showToast('المبلغ المدفوع يجب أن يكون أقل من الإجمالي في الشراء الآجل', 'warning');
             const payload = {

@@ -1964,6 +1964,7 @@
             const pVat = round2(total * pRate / 100);
             total = round2(total + pVat);
             const method = d.refundMethod === 'Cash' ? 'Cash' : 'Debt';
+            if (method === 'Debt' && !pur.Supplier_ID) return fail('الفاتورة دي شراء نقدي بدون مورد: المبلغ يُسترد نقدي');
             const id = newId('PR');
             const store = pur.Store || B.ctx.store, out = {};
             items.forEach(i => { const x = out[String(i.code)] = out[String(i.code)] || { qty: 0, value: 0 }; x.qty += num(i.qty); x.value += num(i.qty) * i.cost; });

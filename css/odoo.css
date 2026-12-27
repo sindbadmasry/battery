@@ -351,7 +351,7 @@ input[type=number].o-input { font-variant-numeric: tabular-nums; }
 @media (max-width: 767.98px) { .o-cp-nav { justify-content: space-between; } .o-cp-nav:empty { display: none; } }
 
 .o-breadcrumb { display: flex; align-items: center; min-width: 0; font-size: 18px; }
-.o-breadcrumb-item { color: var(--o-action); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+.o-breadcrumb-item { color: var(--o-action); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 280px; }
 .o-breadcrumb-item:hover { text-decoration: underline; }
 .o-breadcrumb-sep { color: var(--o-muted); margin: 0 6px; font-size: 12px; }
 .o-breadcrumb-active { color: var(--o-heading); font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
