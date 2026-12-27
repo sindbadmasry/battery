@@ -120,7 +120,7 @@
         // =================================================================
         userForm: { username: '', password: '', role: 'worker', store: MAIN_STORE, active: true, _editing: false, _self: false },
         get usersList() {
-            return (this.data.Users || []).map((u, i) => ({
+            return (this.data.Users || []).filter(u => !u.Replaced).map((u, i) => ({
                 _k: u._id || i, name: u.Username || '—', role: u.Role || '', store: u.Store || '', active: u.Active !== false, self: u._id === this.user.uid,
                 perms: u.Perms ? Object.assign(this.permDefaults(), U.parseJSON(u.Perms, {}) || {}) : null
             }));
@@ -143,12 +143,12 @@
             if (!f._editing && (!f.password || f.password.length < 6)) return this.showToast('كلمة المرور 6 أحرف على الأقل', 'error');
             if (f._editing && f.password && f.password.length < 6) return this.showToast('كلمة المرور 6 أحرف على الأقل', 'error');
             const action = f._editing ? 'updateUser' : 'addUser';
-            const payload = f._editing ? { username: f.username, role: f.role, store: f.store, active: f.active, password: (f._self && f.password) || undefined } : { username: f.username, password: f.password, role: f.role, store: f.store };
+            const payload = f._editing ? { username: f.username, role: f.role, store: f.store, active: f.active, password: f.password || undefined } : { username: f.username, password: f.password, role: f.role, store: f.store };
             if (this.feat('perms') && f.role !== 'admin') payload.perms = U.clone(f.perms);
             const res = await this.callApi(action, payload);
             if (res && res.success) {
-                if (f._editing) { this.closeDialog(); this.showToast('تم تحديث المستخدم'); }
-                else { this.showToast('تمت إضافة المستخدم'); this.openWelcome({ username: f.username, staff: true }); }
+                this.showToast(!f._editing ? 'تمت إضافة المستخدم' : f.password ? 'تم تغيير كلمة المرور' : 'تم تحديث المستخدم');
+                if (f._editing && (f._self || !f.password)) this.closeDialog(); else this.openWelcome({ username: f.username, staff: true });
             } else this.showToast((res && res.error) || 'تعذر حفظ المستخدم', 'error');
         },
         auditLabel(a) {

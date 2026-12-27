@@ -145,10 +145,18 @@ window.CoreMixin = {
         this.data = t;
         this.shopCash = this.cashOf(this.currentStore);
         this.pendingSync = ev.pending;
+        this._watchCloud(ev.offline);
         this.dataVersion++;
         if (ev.loaded && !ev.offline) this.lastSync = new Date();
         if (this.loadingData && ev.loaded) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
         this._followAccount(ev);
+    },
+    /** The device has a connection but the database does not answer (a weak network, the day's quota is used up): said after
+        a while, because every start begins from the device's own copy. */
+    cloudSilent: false, _cloudTimer: 0,
+    _watchCloud(off) {
+        if (!off) { clearTimeout(this._cloudTimer); this._cloudTimer = 0; this.cloudSilent = false; return; }
+        if (!this._cloudTimer && !this.localMode) this._cloudTimer = setTimeout(() => { this.cloudSilent = true; }, 20000);
     },
     /** Cash drawer of a store (the main store keeps the historical Shop_Cash key). */
     cashKey(store) { return (!store || store === 'الرئيسي') ? 'Shop_Cash' : 'Shop_Cash|' + store; },
@@ -161,7 +169,7 @@ window.CoreMixin = {
         let warned = false;
         if (!this.localMode && this.isOnline) Server.checkClock();
         Server.startSync(this.isAdmin, ev => this.onServerData(ev), (table, err, msg) => {
-            if (table === 'account') return this._kick('هذا الحساب موقوف، راجع المدير');
+            if (table === 'account') return this._kick(msg);
             if (this.loadingData) { this.loadingData = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0; }
             if (!warned) { warned = true; this.showToast('تعذر تحميل البيانات: ' + msg, 'error'); }
         }, this.user.uid);

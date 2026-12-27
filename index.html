@@ -212,8 +212,8 @@
                 </div>
             </nav>
 
-            <div class="o-offline-banner" x-show="!isOnline && nav.screen !== 'pos'" x-cloak>
-                <i class="fa-solid fa-wifi"></i> وضع عدم الاتصال — العمليات تُحفظ على الجهاز وتُرفع تلقائياً عند عودة الاتصال
+            <div class="o-offline-banner" x-show="(!isOnline || cloudSilent) && nav.screen !== 'pos'" x-cloak data-offline>
+                <i class="fa-solid fa-wifi"></i> <span x-text="isOnline ? 'السحابة لا ترد الآن — البرنامج يعمل من نسخة هذا الجهاز، والعمليات تُرفع تلقائياً' : 'وضع عدم الاتصال — العمليات تُحفظ على الجهاز وتُرفع تلقائياً عند عودة الاتصال'"></span>
             </div>
             <div class="o-offline-banner" x-show="updateReady" x-cloak style="background:var(--o-info-bg);color:#0c5460">
                 يتوفر إصدار جديد من التطبيق. <button class="btn btn-link btn-sm" @click="applyUpdate()">تحديث الآن</button>
@@ -1640,7 +1640,7 @@
                                             <div class="o-field-row"><span class="o-field-label">الوضع الداكن</span><div class="o-field-value"><label class="o-toggle"><input type="checkbox" :checked="theme === 'dark'" @change="toggleTheme()"><span></span></label></div></div>
 
                                             <div class="o-separator"><i class="fa-solid fa-cloud text-brand"></i> المزامنة والبيانات</div>
-                                            <div class="o-field-row" x-show="!localMode"><label class="o-field-label">حالة الاتصال</label><div class="o-field-value"><span class="badge" :class="isOnline ? 'badge-success' : 'badge-danger'" x-text="isOnline ? 'متصل' : 'غير متصل'"></span></div></div>
+                                            <div class="o-field-row" x-show="!localMode"><label class="o-field-label">حالة الاتصال</label><div class="o-field-value"><span class="badge" :class="isOnline && !cloudSilent ? 'badge-success' : 'badge-danger'" x-text="isOnline && !cloudSilent ? 'متصل' : 'غير متصل'"></span></div></div>
                                             <div class="o-field-row"><label class="o-field-label">آخر تحديث</label><div class="o-field-value" x-text="lastSync ? U.datetime(lastSync) : '—'"></div></div>
                                             <div class="o-field-row" x-show="!localMode"><label class="o-field-label">عمليات بانتظار الرفع</label>
                                                 <div class="o-field-value"><span class="badge" :class="pendingSync ? 'badge-warning' : 'badge-success'" x-text="pendingSync ? 'توجد عمليات محفوظة على الجهاز' : 'كل العمليات مرفوعة'"></span></div>
@@ -3726,7 +3726,7 @@
                             <button class="btn btn-sm" :class="currentShift ? 'btn-light' : 'btn-outline-danger'" @click="openShiftDialog()" :title="currentShift ? 'الوردية مفتوحة منذ ' + U.time(currentShift.Open_Time) : 'لا توجد وردية مفتوحة'">
                                 <i class="fa-solid fa-cash-register"></i> <span class="d-mobile-none" x-text="currentShift ? 'إغلاق الوردية' : 'فتح وردية'"></span>
                             </button>
-                            <span class="badge badge-warning" x-show="!isOnline">غير متصل</span>
+                            <span class="badge badge-warning" x-show="!isOnline || cloudSilent">غير متصل</span>
                             <span class="badge badge-brand d-mobile-none" x-text="currentStore"></span>
                             <span class="o-avatar" :style="'background:' + U.colorFor(user.username)" x-text="U.initials(user.username)"></span>
                         </span>
@@ -4557,7 +4557,7 @@
                 <div class="o-dialog-header"><h4 x-text="userForm._editing ? 'تعديل المستخدم: ' + userForm.username : 'مستخدم جديد'"></h4><button type="button" class="btn btn-link btn-icon" @click="closeDialog()"><i class="fa-solid fa-xmark"></i></button></div>
                 <div class="o-dialog-body">
                     <div class="o-field-row" x-show="!userForm._editing"><label class="o-field-label">اسم المستخدم</label><div class="o-field-value"><input class="o-input ltr" autocomplete="off" :class="!userForm.username ? 'o-required' : ''" x-model.trim="userForm.username"></div></div>
-                    <div class="o-field-row" x-show="!userForm._editing || userForm._self"><label class="o-field-label" x-text="userForm._editing ? 'كلمة مرور جديدة' : 'كلمة المرور'"></label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="new-password" x-model="userForm.password" :placeholder="userForm._editing ? 'اتركها فارغة لعدم التغيير' : '6 أحرف على الأقل'"></div></div>
+                    <div class="o-field-row"><label class="o-field-label" x-text="userForm._editing ? 'كلمة مرور جديدة' : 'كلمة المرور'"></label><div class="o-field-value"><input type="password" class="o-input ltr" autocomplete="new-password" x-model="userForm.password" :placeholder="userForm._editing ? 'اتركها فارغة لعدم التغيير' : '6 أحرف على الأقل'" data-user-pass></div></div>
                     <div class="o-field-row"><label class="o-field-label">الصلاحية</label><div class="o-field-value"><select class="o-select" x-model="userForm.role"><option value="worker">موظف (بيع وصيانة)</option><option value="admin">مدير (كل الصلاحيات)</option></select></div></div>
                     <div class="o-field-row"><label class="o-field-label">الفرع</label><div class="o-field-value"><select class="o-select" x-model="userForm.store"><template x-for="b in branches" :key="b"><option :value="b" x-text="b" :selected="b === userForm.store"></option></template></select></div></div>
                     <div class="o-field-row" x-show="userForm._editing"><label class="o-field-label">الحساب نشط</label><div class="o-field-value"><label class="o-toggle"><input type="checkbox" x-model="userForm.active"><span></span></label></div></div>
@@ -4581,7 +4581,7 @@
                     </template>
                     <p class="small text-muted" x-show="feat('perms') && userForm.role === 'admin'">المدير يملك كل الصلاحيات.</p>
                     <p class="small text-muted" x-show="!userForm._editing">الموظف بيدخل بكود الورشة <b class="ltr" x-text="shopCode"></b> واسم المستخدم وكلمة المرور. كلمات المرور لا يطّلع عليها أحد.</p>
-                    <p class="small text-muted" x-show="userForm._editing && !userForm._self">كلمة المرور يغيّرها الموظف بنفسه من قائمته (تغيير كلمة المرور). لمنعه من الدخول أوقف الحساب.</p>
+                    <p class="small text-muted mt-2" x-show="userForm._editing && !userForm._self">نسي كلمة المرور؟ اكتب له واحدة جديدة هنا ويدخل بيها بنفس اسمه؛ القديمة بتقف فوراً. لمنعه من الدخول أوقف الحساب.</p>
                 </div>
                 <div class="o-dialog-footer">
                     <button type="submit" class="btn btn-primary" :disabled="loading">حفظ</button>

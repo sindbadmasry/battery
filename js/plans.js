@@ -61,7 +61,8 @@
 
     // ---------------- accounts: Firebase knows users by e-mail, so a name inside a workshop becomes an address nobody types
     const USER_DOMAIN = '@users.workshop-erp.app';
-    function emailFor(code, username) {
+    /** A user name in letters that any address accepts. */
+    function userKey(username) {
         const key = String(username || '').trim().toLowerCase();
         let hex = Array.from(new TextEncoder().encode(key)).map(b => b.toString(16).padStart(2, '0')).join('');
         if (hex.length > 48) {
@@ -69,10 +70,23 @@
             for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
             hex = hex.slice(0, 40) + h.toString(16).padStart(8, '0');
         }
-        return 'u' + hex + '.' + code + USER_DOMAIN;
+        return 'u' + hex;
+    }
+    /** no: how many times a forgotten password was replaced (see nextAccount). */
+    const emailFor = (code, username, no) => userKey(username) + (Number(no) > 0 ? '-' + no : '') + '.' + code + USER_DOMAIN;
+    /** Nobody can change the password of another account, so a forgotten one is replaced by a new account behind the same
+        user name: the first free address after those used before. Returns { uid, no }. */
+    async function nextAccount(auth, code, username, last, password) {
+        for (let no = (Number(last) || 0) + 1; ; no++) {
+            try {
+                const uid = (await auth.createUserWithEmailAndPassword(emailFor(code, username, no), password)).user.uid;
+                await auth.signOut();
+                return { uid, no };
+            } catch (e) { if (e.code !== 'auth/email-already-in-use' || no > (Number(last) || 0) + 8) throw e; }       // taken by a try that was cut short
+        }
     }
     /** The workshop an account belongs to. */
     const codeOf = email => (/\.(\d{6})@/.exec(String(email || '')) || [])[1] || '';
 
-    window.Sub = { DAY, GRACE, DEFAULTS, USER_DOMAIN, state, label, extend, newCode, readCode, emailFor, codeOf };
+    window.Sub = { DAY, GRACE, DEFAULTS, USER_DOMAIN, state, label, extend, newCode, readCode, userKey, emailFor, nextAccount, codeOf };
 })();

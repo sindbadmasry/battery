@@ -129,18 +129,31 @@
         return s.exists ? Object.assign({ uid }, s.data()) : null;
     }
     function sessionFrom(p) { return { username: p.Username, role: p.Role === 'admin' ? 'admin' : 'worker', store: p.Store || MAIN_STORE, uid: p.uid, shop }; }
+    const WRONG = ['auth/invalid-credential', 'auth/invalid-login-credentials', 'auth/wrong-password', 'auth/user-not-found', 'auth/too-many-requests'];
+    const OLD_PASSWORD = 'كلمة المرور اتغيرت: ادخل بالجديدة اللي المدير حددها';
+    async function enter(code, f, no) {
+        let cred;
+        try { cred = await auth.signInWithEmailAndPassword(emailFor(code, f.username, no), f.password); }
+        catch (e) { return Object.assign(fail(errMsg(e)), { again: WRONG.includes(e.code) }); }
+        shop = code;
+        const p = await profile(cred.user.uid);
+        if (p && p.Active !== false) return { success: true, user: sessionFrom(p) };
+        await auth.signOut();
+        if (p && p.Replaced) return Object.assign(fail(OLD_PASSWORD), { again: true });
+        return fail(p ? 'هذا الحساب موقوف، راجع المدير' : 'هذا الحساب غير مسجل في الورشة');
+    }
     /** f: { shop: code of the workshop, username, password } */
     async function login(f) {
         init();
         const code = Sub.readCode(f.shop);
         if (code.length !== 6) return fail('اكتب كود الورشة (6 أرقام)');
         try {
-            const cred = await auth.signInWithEmailAndPassword(emailFor(code, f.username), f.password);
-            shop = code;
-            const p = await profile(cred.user.uid);
-            if (!p) { await auth.signOut(); return fail('هذا الحساب غير مسجل في الورشة'); }
-            if (p.Active === false) { await auth.signOut(); return fail('هذا الحساب موقوف، راجع المدير'); }
-            return { success: true, user: sessionFrom(p) };
+            let r = await enter(code, f, 0);
+            if (r.again) {                                                      // a password that was replaced belongs to a later account of the same name
+                const d = await db.collection('Shops').doc(code).collection('Track').doc('logins').get().catch(() => null), no = d && d.exists ? num(d.data()[Sub.userKey(f.username)]) : 0;
+                if (no) r = await enter(code, f, no);
+            }
+            return r;
         } catch (e) { return fail(errMsg(e)); }
     }
     /** Is something recorded on this device still waiting for the connection? */
@@ -162,7 +175,7 @@
         if (!u) return null;
         shop = codeOf(u.email) || shop;
         const p = await profile(u.uid);
-        return p ? Object.assign(sessionFrom(p), { active: p.Active !== false }) : null;
+        return p ? Object.assign(sessionFrom(p), { active: p.Active !== false, why: p.Replaced ? OLD_PASSWORD : '' }) : null;
     }
     /** Go on with the session kept on this device before the server answers. */
     function resume(code) { init(); shop = String(code || ''); }
@@ -356,6 +369,8 @@
         if (tabs) tabs.postMessage({ shop, refs: list });
     }
 
+    /** Refusals that pass by themselves: the day's free quota is used up, the server is busy or cannot be reached. */
+    const PASSING = ['resource-exhausted', 'unavailable', 'deadline-exceeded', 'internal', 'aborted', 'cancelled', 'unknown'];
     /** A listener can be refused while the user's own profile is still on its way to the server (right after
         registering or signing in): it is tried a few times before that is reported. */
     function listen(g, from, attempt, gen) {
@@ -388,8 +403,10 @@
             emit();
         }, err => {
             if (gen !== syncGen || asleep) return;
-            if (err && err.code === 'permission-denied' && attempt < 6) { setTimeout(() => { if (gen === syncGen && onDataCb) listen(g, from, attempt + 1, gen); }, 700 * (attempt + 1)); return; }
-            refused(g, err, gen);
+            const code = (err && err.code) || '', wait = code === 'permission-denied' ? (attempt < 6 ? 700 * (attempt + 1) : 0) : PASSING.includes(code) ? Math.min(300000, 10000 * Math.pow(2, attempt)) : 0;
+            if (!wait) return refused(g, err, gen);
+            if (code !== 'permission-denied') { meta.fromCache[g] = true; emit(); }                // the copy on the device goes on working
+            setTimeout(() => { if (gen === syncGen && onDataCb) listen(g, meta.loaded[g] && marks[g] && marks[g].at ? Math.max(1, marks[g].at - MARGIN) : from, attempt + 1, gen); }, wait);
         }));
     }
     /** The server refuses to show the data: an account that was stopped, or old database rules. */
@@ -397,7 +414,8 @@
         let p;
         if (err && err.code === 'permission-denied' && auth.currentUser) try { p = await profile(auth.currentUser.uid); } catch (e) { /* cannot tell */ }
         if (gen !== syncGen || !onErrorCb) return;
-        onErrorCb(p === null || (p && p.Active === false) ? 'account' : g, err, errMsg(err));
+        const out = p === null || (p && p.Active === false);
+        onErrorCb(out ? 'account' : g, err, out ? (p && p.Replaced ? OLD_PASSWORD : 'هذا الحساب موقوف، راجع المدير') : errMsg(err));
     }
     async function openGroup(g, gen) {
         const m = marks[g];
@@ -2581,19 +2599,23 @@
         },
         async updateUser(d, B, c) {
             const deny = isAdminOnly(c); if (deny) return deny;
-            const u = find('Users', x => String(x.Username) === String(d.username));
+            const u = find('Users', x => !x.Replaced && String(x.Username) === String(d.username));
             if (!u) return fail('المستخدم غير موجود');
             const self = u._id === c.uid;
             if (self && (d.active === false || d.role !== 'admin')) return fail('لا يمكنك إيقاف حسابك أو إلغاء صلاحية المدير عن نفسك');
             if (u.Active === false && d.active !== false) { const full = usersFull(); if (full) return full; }
-            if (d.password) {
-                if (!self) return fail('لا يمكن تغيير كلمة مرور مستخدم آخر من هنا. يغيّرها المستخدم بنفسه من قائمته، أو أوقف الحساب وأنشئ حساباً جديداً');
-                await auth.currentUser.updatePassword(d.password);
-            }
             const urec = { Role: d.role === 'admin' ? 'admin' : 'worker', Store: d.store || MAIN_STORE, Active: d.active !== false };
             if (d.perms && typeof d.perms === 'object') urec.Perms = permsRec(d.perms);
-            B.set('Users', u._id, urec);
-            return {};
+            if (d.password && String(d.password).length < 6) return fail('كلمة المرور 6 أحرف على الأقل');
+            if (d.password && self) await auth.currentUser.updatePassword(d.password);
+            if (!d.password || self) { B.set('Users', u._id, urec); return {}; }
+            // forgotten by its owner: a new account behind the same name, and the old one is closed
+            if (!online()) return fail('تغيير كلمة المرور يحتاج اتصالاً بالإنترنت');
+            const { uid, no } = await Sub.nextAccount(await secondaryAuth('user-admin'), shop, u.Username, u.Login, d.password);
+            B.set('Users', uid, Object.assign({ Username: u.Username, Username_Key: String(u.Username).toLowerCase(), Created: u.Created || B.t, Login: no }, u.Perms ? { Perms: u.Perms } : {}, urec), false);
+            B.set('Users', u._id, { Active: false, Replaced: true });
+            B.set('Track', 'logins', { [Sub.userKey(u.Username)]: no });
+            return { uid };
         },
         async changePassword(d) {
             const u = auth.currentUser;

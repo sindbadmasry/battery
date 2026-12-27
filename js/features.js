@@ -360,7 +360,7 @@
         hr: { month: U.today().slice(0, 7) },
         get employees() { return (this.data.Employees || []).slice().sort((a, b) => String(a.Name).localeCompare(String(b.Name), 'ar')); },
         empById(id) { return (this.data.Employees || []).find(e => e.ID === id) || null; },
-        get staffUsernames() { return (this.data.Users || []).map(u => u.Username).filter(Boolean); },
+        get staffUsernames() { return (this.data.Users || []).filter(u => !u.Replaced).map(u => u.Username).filter(Boolean); },
         empAdvances(id) {
             return r2(U.sum((this.data.EmpTx || []).filter(t => t.Emp_ID === id && t.Type === 'advance'), t => t.Amount) - U.sum((this.data.Payslips || []).filter(p => p.Emp_ID === id && !p.Reversed), p => p.Advances));
         },

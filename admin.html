@@ -214,14 +214,14 @@
                     </form>
 
                     <div class="o-separator"><i class="fa-solid fa-users text-brand"></i> المستخدمون</div>
-                    <template x-for="u in users" :key="u.uid"><div class="o-mini-row"><span><b x-text="u.Username"></b> <small class="text-muted" x-text="u.Role === 'admin' ? 'مدير' : 'موظف'"></small></span><button class="btn btn-link btn-sm" :class="u.Active === false ? '' : 'text-danger'" :disabled="busy" @click="toggleUser(u)" x-text="u.Active === false ? 'تشغيل' : 'إيقاف'"></button></div></template>
-                    <details class="mt-2"><summary class="small text-action cursor-pointer">صاحب الورشة نسي كلمة المرور؟ اعمل له دخول مدير جديد</summary>
-                        <form class="o-goods-grid mt-1" @submit.prevent="addLogin()" data-new-login>
-                            <label><span>اسم مستخدم جديد</span><input class="o-input o-boxed" x-model="login.username" autocomplete="off"></label>
-                            <label><span>كلمة المرور</span><input class="o-input o-boxed ltr" x-model="login.password" autocomplete="off"></label>
-                            <button class="btn btn-secondary" :disabled="busy">إنشاء الدخول</button>
+                    <template x-for="u in users" :key="u.uid"><div class="o-mini-row" :data-user="u.Username"><span><b x-text="u.Username"></b> <small class="text-muted" x-text="(u.Role === 'admin' ? 'مدير' : 'موظف') + (u.Active === false ? ' — موقوف' : '')"></small></span>
+                        <span><button class="btn btn-link btn-sm" :disabled="busy" @click="askPassword(u)" data-newpass>كلمة مرور جديدة</button><button class="btn btn-link btn-sm" :class="u.Active === false ? '' : 'text-danger'" :disabled="busy" @click="toggleUser(u)" x-text="u.Active === false ? 'تشغيل' : 'إيقاف'"></button></span></div></template>
+                    <template x-if="login.user">
+                        <form class="o-goods-grid mt-1" @submit.prevent="savePassword()" data-newpass-form>
+                            <label><span x-text="'كلمة المرور الجديدة لـ ' + login.user.Username"></span><input class="o-input o-boxed ltr" x-model="login.password" autocomplete="off"></label>
+                            <button class="btn btn-secondary" :disabled="busy">تغيير كلمة المرور</button>
                         </form>
-                    </details>
+                    </template>
 
                     <div class="o-separator"><i class="fa-solid fa-receipt text-brand"></i> مدفوعاتها</div>
                     <template x-for="p in paidBy(s.Code)" :key="p.ID"><div class="o-mini-row"><span x-text="U.date(p.Created) + ' — ' + p.Plan_Name + (p.Method ? ' — ' + p.Method : '')"></span><b x-text="U.money(p.Amount)"></b></div></template>

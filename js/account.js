@@ -68,7 +68,7 @@
             try { s = await Server.currentSession(); } catch (e) { s = null; }
             this.authReady = true;
             if (s && s.active) this._beginSession(s);
-            else if (s) this._kick('هذا الحساب موقوف، راجع المدير');
+            else if (s) this._kick(s.why || 'هذا الحساب موقوف، راجع المدير');
             else if (this.isLoggedIn) this._endSession();
         },
 
@@ -118,7 +118,7 @@
             }
             const me = ev.tables.Users.find(u => u._id === this.user.uid);
             if (me) {
-                if (me.Active === false) return this._kick('هذا الحساب موقوف، راجع المدير');
+                if (me.Active === false) return this._kick(me.Replaced ? 'كلمة المرور اتغيرت: ادخل بالجديدة اللي المدير حددها' : 'هذا الحساب موقوف، راجع المدير');
                 const role = me.Role === 'admin' ? 'admin' : 'worker';
                 if (role !== this.user.role) {                                  // other tables to follow: start again
                     localStorage.setItem('wsh_session', JSON.stringify(Object.assign({}, this.user, { role })));

@@ -48,7 +48,7 @@
         shops: [], requests: [], payments: [], loaded: false, now: Date.now(),
         settings: Object.assign({}, Sub.DEFAULTS),
         /** The open workshop, and the forms of its dialog. */
-        s: null, users: [], renew: {}, edit: {}, note: '', login: { username: '', password: '' },
+        s: null, users: [], renew: {}, edit: {}, note: '', login: { user: null, password: '' },
         add: null, ready: null, sf: null,
 
         init() {
@@ -150,13 +150,13 @@
         // ---------------- one workshop
         planOf(id) { return (this.settings.Plans || []).find(p => p.id === id) || null; },
         async open(shop, request) {
-            this.s = shop; this.users = []; this.note = ''; this.login = { username: '', password: newPassword() };
+            this.s = shop; this.users = []; this.note = ''; this.login = { user: null, password: '' };
             this.edit = { until: num(shop.Paid_Until) ? U.dayKey(new Date(num(shop.Paid_Until))) : '', users: num(shop.Max_Users) || '', stop: shop.Stop_Note || '' };
             this.pick(request ? request.Plan : shop.Plan || ((this.settings.Plans || [])[0] || {}).id, request);
             try {
                 const [u, n] = await Promise.all([this.shopRef(shop.Code).collection('Users').get(), db.collection('ShopNotes').doc(shop.Code).get()]);
                 if (!this.s || this.s.Code !== shop.Code) return;
-                this.users = u.docs.map(d => Object.assign({ uid: d.id }, d.data())); this.note = n.exists ? n.data().Text || '' : '';
+                this.users = u.docs.map(d => Object.assign({ uid: d.id }, d.data())).filter(x => !x.Replaced); this.note = n.exists ? n.data().Text || '' : '';
             } catch (e) { this.toast(errText(e), 'error'); }
         },
         shopRef: code => db.collection('Shops').doc(code),
@@ -201,18 +201,23 @@
             const rec = { Active: u.Active === false, U_: FV.serverTimestamp() };
             if (await this.run(() => this.shopRef(this.s.Code).collection('Users').doc(u.uid).update(rec))) { u.Active = rec.Active; this.toast(rec.Active ? 'تم تشغيل المستخدم' : 'تم إيقاف المستخدم'); }
         },
-        /** A new administrator login: for an owner who forgot the password (another account's password cannot be read or changed). */
-        async addLogin() {
-            const s = this.s, name = this.login.username.trim(), pass = this.login.password;
-            if (!name || name.length > 40) return this.toast('اكتب اسم المستخدم', 'error');
-            if (this.users.some(u => String(u.Username_Key || u.Username).toLowerCase() === name.toLowerCase())) return this.toast('الاسم مستخدم في الورشة دي، اختر اسماً آخر', 'error');
+        /** Somebody forgot the password: a new account behind the same user name (see Sub.nextAccount), and the old one is closed. */
+        async savePassword() {
+            const s = this.s, u = this.login.user, pass = String(this.login.password || '').trim();
+            if (!u) return;
+            if (pass.length < 6) return this.toast('كلمة المرور 6 أحرف على الأقل', 'error');
             const ok = await this.run(async () => {
-                const uid = await this.newAccount(s.Code, name, pass);
-                await this.shopRef(s.Code).collection('Users').doc(uid).set(userRec(name, 'admin'));
-                this.users = this.users.concat({ uid, Username: name, Username_Key: name.toLowerCase(), Role: 'admin', Active: true });
+                const { uid, no } = await Sub.nextAccount(await helperAuth(), s.Code, u.Username, u.Login, pass), all = this.shopRef(s.Code).collection('Users'), b = db.batch(), rec = Object.assign({}, u, { Active: true, Login: no, U_: FV.serverTimestamp() });
+                delete rec.uid;
+                b.set(all.doc(uid), rec);
+                b.update(all.doc(u.uid), { Active: false, Replaced: true, U_: FV.serverTimestamp() });
+                b.set(this.shopRef(s.Code).collection('Track').doc('logins'), { [Sub.userKey(u.Username)]: no }, { merge: true });
+                await b.commit();
+                this.users = this.users.map(x => (x === u ? Object.assign({}, rec, { uid }) : x));
             });
-            if (ok) { this.login = { username: '', password: newPassword() }; this.ready = { name: s.Name, code: s.Code, phone: s.Phone, username: name, password: pass }; }
+            if (ok) { this.login = { user: null, password: '' }; this.ready = { name: s.Name, code: s.Code, phone: s.Phone, username: u.Username, password: pass }; }
         },
+        askPassword(u) { this.login = this.login.user === u ? { user: null, password: '' } : { user: u, password: newPassword() }; },
         async newAccount(code, name, pass) {
             const a = await helperAuth(), email = Sub.emailFor(code, name);
             let cred;

@@ -179,10 +179,11 @@ service cloud.firestore {
       }
 
       // ---------------- opened by the workshop's customers
-      // an order by its secret link: nobody can list them
+      // an order by its secret link: nobody can list them. One document is not an order: "logins" says how many times
+      // the forgotten password of a user name was replaced, so that the sign-in card finds the right account.
       match /Track/{token} {
         allow get: if true;
-        allow create, update: if staff(shop) && accepts(shop);
+        allow create, update: if platformAdmin() || (accepts(shop) && (token == 'logins' ? boss(shop) : staff(shop)));
       }
       // prices published by an administrator
       match /Catalog/{id} {
