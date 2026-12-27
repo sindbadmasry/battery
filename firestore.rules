@@ -1,0 +1,150 @@
+rules_version = '2';
+
+// 2M ERP — Firestore security rules.
+// Publish them from Firebase console > Firestore Database > Rules
+// (or `firebase deploy --only firestore:rules`).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function userDoc() { return /databases/$(database)/documents/Users/$(request.auth.uid); }
+    function active() { return signedIn() && exists(userDoc()) && get(userDoc()).data.Active == true; }
+    function admin() { return active() && get(userDoc()).data.Role == 'admin'; }
+    function setupDone() { return exists(/databases/$(database)/documents/meta/setup); }
+
+    // Public flag: has the first administrator been created?
+    match /meta/setup {
+      allow read: if true;
+      allow create: if signedIn() && !setupDone()
+                    && getAfter(userDoc()).data.Role == 'admin';
+      allow update, delete: if false;
+    }
+
+    // Staff accounts (no passwords are stored here: Firebase Auth keeps them).
+    match /Users/{uid} {
+      allow read: if (signedIn() && request.auth.uid == uid) || active();
+      // first run: the first account creates itself as administrator
+      allow create: if (signedIn() && request.auth.uid == uid && !setupDone()
+                        && request.resource.data.Role == 'admin' && request.resource.data.Active == true)
+                    || admin();
+      allow update: if admin();
+      allow delete: if false;
+    }
+
+    // Audit trail: append-only, readable by administrators.
+    match /Audit/{id} {
+      allow read: if admin();
+      allow create: if active();
+      allow update, delete: if false;
+    }
+
+    // ---------------------------------------------------------------- business data
+    // Nothing is ever deleted: mistakes are corrected by a reversing entry (void, return, reversal).
+
+    function changes(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    // a sequential number is written once, by whoever is online first
+    function numbering() { return changes(['Doc_No']) && !('Doc_No' in resource.data); }
+
+    // Ledgers: appended by staff, changed afterwards only by an administrator (void / reversal).
+    match /{table}/{id} {
+      allow read: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
+                                           'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
+                                  'CustPayments', 'CashAdjustments']);
+      allow create: if active() && (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
+                                             'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
+                                  'CustPayments', 'CashAdjustments']);
+      allow update: if (table in ['Sales', 'Returns', 'Purchases', 'Expenses', 'Wallets', 'InstPayments',
+                                  'SupplierPayments', 'WalletChecks', 'StockCounts', 'Transfers', 'MaintLog', 'PurchaseReturns',
+                                  'CustPayments', 'CashAdjustments'])
+                    && (admin() || (active() && numbering()));
+    }
+
+    // Accounting: manual journal entries and extra accounts are kept by administrators.
+    match /{table}/{id} {
+      allow read: if active() && (table in ['JournalEntries', 'Accounts']);
+      allow create: if admin() && (table in ['JournalEntries', 'Accounts']);
+      allow update: if (table in ['JournalEntries', 'Accounts']) && (admin() || (active() && table == 'JournalEntries' && numbering()));
+    }
+
+    // Products: prices and costs by administrators; staff movements change the quantity only.
+    match /Inventory/{id} {
+      allow read: if active();
+      allow create: if admin();
+      allow update: if admin() || (active() && changes(['Stock']));
+    }
+
+    // Wallet accounts (limits, fees): administrators; staff may record a reconciliation.
+    match /WalletAccounts/{id} {
+      allow read: if active();
+      allow create: if admin();
+      allow update: if admin() || (active() && changes(['Name', 'Last_Check', 'Last_Actual']));
+    }
+
+    // Settings and configuration: administrators; staff move the cash drawers only (Shop_Cash, Shop_Cash|<branch>).
+    match /Settings/{id} {
+      allow read: if active();
+      allow create, update: if admin() || (active() && (id == 'Shop_Cash' || id.matches('Shop_Cash%7C.*')));
+    }
+    match /Config/{id} {
+      allow read: if active();
+      allow create, update: if admin();
+    }
+
+    // Number series (written inside a transaction by the app).
+    match /Counters/{id} {
+      allow read: if active();
+      allow create, update: if active();
+    }
+
+    // Working records shared by all staff.
+    match /{table}/{id} {
+      allow read, create, update: if active() && (table in ['Maintenance', 'Customers', 'Installments', 'Suppliers', 'Serials',
+                                                           'Shifts', 'BranchStock', 'ProductExtras', 'Shortages']);
+    }
+
+    // ---------------------------------------------------------------- optional features (v9, Settings › Features)
+
+    // Administrators only: staff files, salaries, purchase orders, banks and fixed assets.
+    match /{table}/{id} {
+      allow read, create, update: if admin() && (table in ['Employees', 'EmpTx', 'Payslips', 'PurchaseOrders', 'BankAccounts', 'BankTx', 'Assets']);
+    }
+
+    // Attendance: each employee checks themself in and out; administrators correct any day.
+    match /Attendance/{id} {
+      allow read: if active();
+      allow create, update: if admin() || (active() && request.resource.data.User == get(userDoc()).data.Username);
+    }
+
+    // Promotions and cheques: read by all staff (point of sale, customer balances), kept by administrators.
+    match /{table}/{id} {
+      allow read: if active() && (table in ['Promotions', 'Cheques']);
+      allow create, update: if admin() && (table in ['Promotions', 'Cheques']);
+    }
+
+    // Coupons: a sale only counts its use.
+    match /Coupons/{id} {
+      allow read: if active();
+      allow create: if admin();
+      allow update: if admin() || (active() && changes(['Used']));
+    }
+
+    // Loyalty points and contract documents: ledgers appended by staff, corrected by administrators.
+    match /{table}/{id} {
+      allow read, create: if active() && (table in ['Loyalty', 'Attachments']);
+      allow update: if admin() && (table in ['Loyalty', 'Attachments']);
+    }
+
+    // Public repair tracking: a customer opens one card by its secret link; nobody can list them.
+    match /Track/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create, update: if active();
+    }
+
+    // Public catalog (prices only, published by an administrator).
+    match /Catalog/{id} {
+      allow read: if true;
+      allow create, update: if admin();
+    }
+  }
+}

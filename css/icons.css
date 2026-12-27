@@ -1,0 +1,6 @@
+/* A tire, drawn for this app: used like any Font Awesome icon (class "fa-solid fa-tire"). */
+.fa-tire::before {
+    content: "" !important; display: inline-block; width: 1em; height: 1em; background: currentColor; vertical-align: -.125em;
+    -webkit-mask: var(--tire) center / contain no-repeat; mask: var(--tire) center / contain no-repeat;
+    --tire: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Cpath fill='none' stroke='%23000' stroke-width='76' d='M256 58a198 198 0 1 0 0 396a198 198 0 1 0 0-396z'/%3E%3Cpath fill='none' stroke='%23000' stroke-width='40' stroke-dasharray='58 32.06' d='M256 26a230 230 0 1 0 0 460a230 230 0 1 0 0-460z'/%3E%3Cpath stroke='%23000' stroke-width='34' stroke-linecap='round' d='M256 256V146M256 256l104.6-34M256 256l64.700 89M256 256l-64.700 89M256 256l-104.600-34'/%3E%3Ccircle cx='256' cy='256' r='46'/%3E%3C/svg%3E");
+}
