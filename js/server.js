@@ -2714,17 +2714,19 @@
         if (!ctx.isAdmin) return fail('هذه العملية للمديرين فقط');
         if (!obj || !obj.tables) return fail('ملف النسخة غير صالح');
         if (subNow().locked) return fail('الاشتراك انتهى: جدّده قبل الاستعادة');
-        let count = 0, batch = db.batch(), n = 0;
+        if (!online()) return fail('استعادة البيانات تحتاج اتصالاً بالإنترنت');
+        let count = 0, batch = db.batch(), n = 0, partial = false;
         try {
             for (const t of Object.keys(obj.tables)) {
                 if (!(TABLES.includes(t) || t === 'Attachments') || NO_RESTORE.includes(t)) continue;
                 for (const r of obj.tables[t] || []) {
                     if (!r || typeof r !== 'object') continue;
                     if (t === 'Config' && r.Key === 'approval_email') continue;     // that account belongs to the other database
+                    if (t === 'Config' && ['shop_name', 'shop_phone'].includes(r.Key) && cfgValue(r.Key)) continue;     // as registered here
                     const rec = Object.assign({}, r); const id = rec._id; delete rec._id; delete rec.U_;
                     batch.set(docAt(t, id ? String(id) : autoId()), stamped(rec));
                     n++; count++;
-                    if (n >= 400) { await batch.commit(); batch = db.batch(); n = 0; }
+                    if (n >= 400) { await batch.commit(); partial = true; batch = db.batch(); n = 0; }
                 }
             }
             // number series go on after the restored documents (a new database starts its counters from zero)
@@ -2735,7 +2737,7 @@
             await batch.commit();
             if (!window.LOCAL_MODE) { closeAll(); U.memDel('sync'); openAll(); }        // many records at once: read them all again
             return { success: true, count };
-        } catch (e) { return fail(errMsg(e)); }
+        } catch (e) { return Object.assign(fail(errMsg(e)), { partial }); }      // partial: some of it was written already
     }
 
     /** Pictures attached to a document (kept apart: they are loaded when the document is opened). */

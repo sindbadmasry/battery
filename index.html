@@ -87,6 +87,7 @@
                 <h2 class="text-center fs-4">حساب لورشة جديدة</h2>
                 <p class="text-center text-muted mb-3 small" x-text="localMode ? 'معاينة على هذا الجهاز: جرّب كل شاشات البرنامج قبل ربط قاعدة البيانات.' : 'تجربة مجانية ' + plat.Trial_Days + ' يوم بكل الخصائص، وبعدها تختار الباقة.'"></p>
                 <div class="o-alert warning" x-show="plat.Signup === false" x-cloak>التسجيل من هنا مقفول حالياً: كلّم الدعم يفتح لك حساب.</div>
+                <div class="o-alert info" x-show="gateMove && plat.Signup !== false" x-cloak data-gate-move><i class="fa-solid fa-cloud-arrow-up"></i> البرنامج اتربط بالسحابة. افتح حساب الورشة هنا مرة واحدة، وبعدها بزرار واحد تنقل كل اللي سجلته على الجهاز ده.</div>
                 <div x-show="plat.Signup !== false">
                     <label for="st-shop">اسم الورشة</label>
                     <input id="st-shop" class="o-input o-boxed" x-model="signForm.shop" placeholder="مثال: ورشة النور للإطارات والبطاريات" autocomplete="organization">
@@ -98,8 +99,10 @@
                     <input id="st-pass" type="password" class="o-input o-boxed" x-model="signForm.password" autocomplete="new-password">
                     <label for="st-pass2">تأكيد كلمة المرور</label>
                     <input id="st-pass2" type="password" class="o-input o-boxed" x-model="signForm.password2" autocomplete="new-password">
-                    <label for="st-cash">رصيد الدرج الآن (اختياري)</label>
-                    <input id="st-cash" type="number" min="0" class="o-input o-boxed" x-model="signForm.cash">
+                    <div x-show="!gateMove">
+                        <label for="st-cash">رصيد الدرج الآن (اختياري)</label>
+                        <input id="st-cash" type="number" min="0" class="o-input o-boxed" x-model="signForm.cash">
+                    </div>
                     <button type="submit" class="btn btn-primary btn-lg btn-block mt-4" :disabled="loading">
                         <i class="fa-solid" :class="loading ? 'fa-spinner fa-spin' : 'fa-check'"></i> افتح الحساب
                     </button>
@@ -1596,7 +1599,8 @@
                                                     <div class="o-alert info mb-2" x-show="cloud.shops.length" data-local-data>
                                                         <i class="fa-solid fa-circle-info"></i> على هذا الجهاز بيانات سُجلت قبل الربط بالسحابة:
                                                         <select class="o-select o-select-inline" x-model="cloud.pick"><template x-for="s in cloud.shops" :key="s.code"><option :value="s.code" x-text="(s.name || s.code) + ' (' + s.count + ' سجل)'"></option></template></select>
-                                                        <button class="btn btn-secondary btn-sm" :disabled="cloud.moving" @click="moveToCloud()">نقلها إلى السحابة</button>
+                                                        <button class="btn btn-secondary btn-sm" x-show="canMove" :disabled="cloud.moving" @click="moveToCloud()">نقلها إلى السحابة</button>
+                                                        <p class="small mt-1 mb-0" x-show="!canMove" data-local-used>الحساب ده عليه شغل متسجل، والنقل فوقه هيستبدل أرصدته. عشان تنقل بيانات الجهاز: اخرج، وافتح حساب ورشة جديد، وانقلها له قبل ما تسجل عليه أي حاجة.</p>
                                                     </div>
                                                     <button class="btn btn-link btn-sm p-0" @click="leaveDevice()"><i class="fa-solid fa-eraser"></i> الخروج ومسح نسخة البيانات من هذا الجهاز</button>
                                                     <button class="btn btn-link btn-sm" x-show="!cloudFixed" @click="disconnectCloud()">فصل هذا الجهاز عن السحابة</button>
@@ -4606,6 +4610,10 @@
                     </div></template>
                     <p class="small text-muted mt-2 mb-0" x-show="welcome.fresh && sub.state === 'trial'" x-text="'التجربة المجانية لحد ' + subUntil + '. الاشتراك من الإعدادات.'"></p>
                     <p class="small text-muted mt-2 mb-0" x-show="localMode">وضع المعاينة: البيانات على هذا الجهاز فقط لحد ما تتربط قاعدة البيانات السحابية.</p>
+                    <div class="o-alert info mt-3 mb-0" x-show="welcome.fresh && cloud.shops.length" data-welcome-move>
+                        <p class="mb-2" x-text="'على الجهاز ده بيانات سجلتها قبل الربط: «' + ((cloud.shops[0] || {}).name || '') + '» (' + ((cloud.shops[0] || {}).count || 0) + ' سجل).'"></p>
+                        <button type="button" class="btn btn-primary btn-sm" @click="moveToCloud()"><i class="fa-solid fa-cloud-arrow-up"></i> انقلها للحساب الجديد</button>
+                    </div>
                 </div>
                 <div class="o-dialog-footer">
                     <button class="btn btn-primary" @click="closeDialog()" data-welcome-ok>تمام</button>

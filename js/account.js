@@ -16,7 +16,7 @@
         // ---------- State ----------
         authReady: false,
         /** The card shown before signing in: login | signup | cloud (connect a database). */
-        gate: 'login', gateNote: '', gateUnsent: null,
+        gate: 'login', gateNote: '', gateUnsent: null, gateMove: false,
         loginForm: { shop: '', username: '', password: '' },
         /** The workshop remembered on this device: { code, name }. */
         knownShop: null,
@@ -52,6 +52,10 @@
                 const l = await LocalDB.shops().catch(() => []);
                 if (!l.length) this.gate = 'signup';                            // nothing on this device yet
                 else if (!this.loginForm.shop) this.loginForm.shop = l[l.length - 1].code;
+            } else if (!this.localMode && !this.loginForm.shop && window.LocalDB) {
+                // tried on this device before the database was connected: an account for the same workshop, then its records are moved
+                const s = (await LocalDB.waiting().catch(() => []))[0];
+                if (s && !this.isLoggedIn) { this.gate = 'signup'; this.gateMove = true; Object.assign(this.signForm, { shop: s.name, phone: s.phone, username: s.owner }); }
             }
             if (this.gate !== 'cloud') this.loadPlatform();
         },

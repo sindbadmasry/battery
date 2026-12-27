@@ -20,6 +20,11 @@
     const fixed = validConfig(window.FIREBASE_CONFIG);      // written in js/firebase-config.js: every device uses it
     if (!fixed) { const c = readJson(CFG_KEY); window.FIREBASE_CONFIG = validConfig(c) ? c : null; }
     const cloud = !!window.FIREBASE_CONFIG;
+    // another database than the last time (connected, disconnected, a new project): the session and the workshop remembered belong to that one
+    try {
+        const home = cloud ? String(window.FIREBASE_CONFIG.projectId) : 'local', last = localStorage.getItem('wsh_home');
+        if (last !== home) { if (last) ['wsh_session', 'wsh_shop', 'wsh_unsent'].forEach(k => localStorage.removeItem(k)); localStorage.setItem('wsh_home', home); }
+    } catch (e) { /* storage refused: nothing is remembered anyway */ }
 
     /** Accepts what the Firebase console shows (a JS object, with or without "const firebaseConfig =") or JSON. */
     function parseConfig(text) {
@@ -421,11 +426,18 @@
         get volatile() { return volatile; },
         /** Connect this device to a Firebase project (null: back to local mode). The page must be reloaded. */
         setConfig(c) { if (c) localStorage.setItem(CFG_KEY, JSON.stringify(c)); else localStorage.removeItem(CFG_KEY); },
-        /** Workshops recorded on this device by local mode: [{ code, name, count }]. */
+        /** Workshops recorded on this device by local mode. count: their records; work: those that are more than what every new
+            workshop starts with. */
         async shops() {
             await load();
-            return Array.from(colOf('Shops').entries()).map(([code, d]) => ({ code, name: String(d.Name || ''), count: colOf('Shops/' + code + '/Records').size }));
+            return Array.from(colOf('Shops').entries()).map(([code, d]) => {
+                const all = colOf('Shops/' + code + '/Records'); let work = 0;
+                all.forEach((r, id) => { const t = id.split('~')[0]; if (!['Config', 'Settings', 'Counters'].includes(t) && !(t === 'Inventory' && ['service', 'scrap'].includes(r.Kind))) work++; });
+                return { code, name: String(d.Name || ''), phone: String(d.Phone || ''), owner: String(d.Owner || ''), count: all.size, work };
+            });
         },
+        /** Those with something recorded that was not moved to the cloud yet, the largest first. */
+        async waiting() { return (await LocalDB.shops()).filter(s => s.work && !localStorage.getItem('wsh_moved_' + s.code)).sort((a, b) => b.work - a.work); },
         /** Records of one of them, in the format of a backup file. */
         async exportData(code) {
             await load();

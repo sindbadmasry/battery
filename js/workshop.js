@@ -400,6 +400,8 @@
             const hm = ms => { const t = Math.round(Math.abs(ms) / 60000), h = Math.floor(t / 60); return (h ? h + ' س ' : '') + (t % 60) + ' د'; };
             return left <= 0 ? { pct: 100, text: 'انتهى من ' + hm(left), done: true } : { pct, text: 'باقي ' + hm(left), done: false };
         },
+        /** Batteries whose time on the charger is over (changes with the clock alone, so the bell rings without a new record). */
+        get chargesDone() { return this.jobsOf('charge').filter(m => this.maintOpen(m) && Act.stageIndex(m) === 1 && this.chargeProgress(m).done).length; },
         voltState(m, out) { return Act.voltState(out ? m.Volt_Out : m.Volt_In, m.Volt); },
         chargeTypeLabel(k) { return (Act.CHARGE_TYPES.find(x => x.key === k) || Act.CHARGE_TYPES[0]).label; },
         /** Bell: work that waits for someone. */
@@ -873,7 +875,7 @@
         /** Workshops recorded on this device before it was connected, not moved yet. */
         async checkLocalData() {
             if (this.localMode || !window.LocalDB) return;
-            try { this.cloud.shops = (await LocalDB.shops()).filter(s => s.count && !localStorage.getItem('wsh_moved_' + s.code)).sort((a, b) => b.count - a.count); } catch (e) { this.cloud.shops = []; }
+            this.cloud.shops = await LocalDB.waiting().catch(() => []);
             this.cloud.pick = (this.cloud.shops[0] || {}).code || '';
         },
         async connectCloud() {
@@ -897,11 +899,23 @@
                 location.hash = ''; location.reload();
             });
         },
+        /** Something was recorded in this account already (more than what every new workshop starts with): moving the device's
+            data over it would replace its stock, its customers' debts and its drawer. */
+        get accountUsed() {
+            const own = ['Users', 'Audit', 'Config', 'Settings', 'Counters'];
+            return Server.TABLES.some(t => !own.includes(t) && (this.data[t] || []).some(r => t !== 'Inventory' || !['service', 'scrap'].includes(r.Kind)));
+        },
+        /** False when the account has its own work, unless it came from this same move, cut short before it ended. */
+        get canMove() { return !this.accountUsed || localStorage.getItem('wsh_moving') === this.cloud.pick + '>' + this.shopCode; },
         async moveToCloud() {
+            if (!this.canMove) return this.showToast('الحساب ده عليه شغل متسجل، والنقل هيستبدل أرصدته: انقل لحساب ورشة جديد', 'error');
+            if (!this.isOnline) return this.showToast('نقل البيانات يحتاج اتصالاً بالإنترنت', 'error');
             const from = this.cloud.pick, dump = await LocalDB.exportData(from);
             this.showConfirm('نقل ' + dump.count + ' سجل من هذا الجهاز إلى حساب «' + this.shopName + '» على السحابة؟ السجلات بنفس الرقم تُستبدل. المستخدمون لا يُنقلون: أضفهم من الإعدادات.', async () => {
                 this.cloud.moving = true; this.loadingCount++; this.loading = true;
+                localStorage.setItem('wsh_moving', from + '>' + this.shopCode);
                 const res = await Server.restoreData(dump, this.apiCtx);
+                if (!res || res.success || (!res.partial && !this.accountUsed)) localStorage.removeItem('wsh_moving');
                 this.cloud.moving = false; this.loadingCount = Math.max(0, this.loadingCount - 1); this.loading = this.loadingCount > 0;
                 if (res && res.success) { localStorage.setItem('wsh_moved_' + from, U.today()); this.checkLocalData(); }
                 this.showToast(res && res.success ? 'تم نقل ' + res.count + ' سجل إلى السحابة' : (res && res.error) || 'تعذر النقل', res && res.success ? 'success' : 'error');

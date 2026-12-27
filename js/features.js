@@ -297,7 +297,7 @@
         alertSeen: U.parseJSON(U.memGet('alerts_seen'), []) || [],
         get alerts() {
             if (!this.isAdmin) return [];
-            const key = [this.dataVersion, U.today(), this.dailyReportDue, this.offlinePending.length, this.backupDue].join('|');
+            const key = [this.dataVersion, U.today(), this.dailyReportDue, this.offlinePending.length, this.backupDue, this.chargesDone].join('|');
             return cached('alerts', key, () => this.buildAlerts());
         },
         buildAlerts() {
