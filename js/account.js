@@ -152,13 +152,13 @@
             this._beginSession(res.user);
         },
         async logout() {
-            const busy = await Server.unsentNow();
-            this.showConfirm(busy ? 'فيه عمليات متسجلة على الجهاز ده لسه ما اترفعتش. لو خرجت هتفضل محفوظة هنا وتترفع لما تدخل بنفس الحساب من نفس الجهاز. تخرج برضه؟' : 'تسجيل الخروج؟', async () => {
+            const busy = await Server.unsentNow(), again = this.isOnline ? '' : ' أنت من غير إنترنت، والدخول تاني محتاج اتصال.';
+            this.showConfirm(busy ? 'فيه عمليات متسجلة على الجهاز ده لسه ما اترفعتش. لو خرجت هتفضل محفوظة هنا وتترفع لما تدخل بنفس الحساب من نفس الجهاز.' + again + ' تخرج برضه؟' : again ? 'تسجيل الخروج؟' + again : 'تسجيل الخروج؟', async () => {
                 if (busy) localStorage.setItem('wsh_unsent', JSON.stringify({ shop: this.user.shop, uid: this.user.uid, username: this.user.username }));
                 await Server.logout();
                 this._endSession();
                 location.hash = ''; location.reload();
-            }, busy);
+            }, busy || !!again);
         },
         /** For a device that leaves the workshop: sign out and clear the copy of the data kept here. */
         async leaveDevice() {

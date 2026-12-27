@@ -13,6 +13,7 @@ const APP_SHELL = [
   './icon-512.png',
   './css/odoo.css',
   './css/icons.css',
+  './css/public.css',
   './js/firebase-config.js',
   './js/local-db.js',
   './js/util.js',

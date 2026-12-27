@@ -1778,7 +1778,8 @@
                                                                                 <a class="btn btn-light btn-sm" :href="catalogUrl" target="_blank" rel="noopener"><i class="fa-solid fa-up-right-from-square"></i> فتح</a>
                                                                                 <button class="btn btn-light btn-sm" @click="copyText(catalogUrl, 'تم نسخ رابط الكتالوج')"><i class="fa-solid fa-copy"></i> نسخ الرابط</button>
                                                                             </div>
-                                                                            <div class="o-qr-box" x-html="qrSvg(catalogUrl, 3)"></div>
+                                                                            <div class="o-alert info small mt-2" x-show="localMode">وضع المعاينة: الصفحة بتفتح على الجهاز ده بس. بعد ربط قاعدة البيانات السحابية ابعت الرابط لعملائك.</div>
+                                                                            <div class="o-qr-box" x-show="!localMode" x-html="qrSvg(catalogUrl, 3)"></div>
                                                                             <p class="small text-muted mb-1" x-text="(fo('catalog', 'auto') ? 'يتحدث تلقائياً خلال دقيقة من أي تغيير في المنتجات أو الأسعار أو المخزون (من جهاز مفتوح عليه حساب مدير).' : 'التحديث التلقائي متوقف: اضغط «نشر» بعد التعديل.') + (catalogAt ? ' آخر نشر: ' + U.datetime(catalogAt) : '')"></p>
                                                                             <div class="o-separator">الأقسام الظاهرة في الكتالوج</div>
                                                                             <div class="d-flex flex-wrap gap-1" data-catalog-cats>

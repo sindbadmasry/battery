@@ -263,7 +263,7 @@
         dropRequest(r) { this.confirm('رفض طلب «' + r.Name + '» وحذفه؟', () => this.run(() => db.collection('SubRequests').doc(r.Shop).delete()), true); },
 
         // ---------------- settings
-        resetSettings() { this.sf = U.clone(Object.assign({}, this.settings, { Plans: this.settings.Plans || [] })); },
+        resetSettings() { this.sf = U.clone(Object.assign({}, this.settings, { Plans: (this.settings.Plans || []).map(p => Object.assign({}, p, { price: p.price || '', users: p.users || '' })) })); },
         addPlan() { this.sf.Plans.push({ id: 'p' + Date.now().toString(36), name: '', months: 1, price: '', users: '' }); },
         async saveSettings() {
             const f = this.sf, plans = f.Plans.filter(p => String(p.name || '').trim()).map(p => ({ id: p.id, name: String(p.name).trim().slice(0, 40), months: Math.max(1, Math.round(num(p.months)) || 1), price: num(p.price), users: num(p.users) }));

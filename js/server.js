@@ -2563,11 +2563,13 @@
     async function assignNumber(table, id) {
         const cfg = NUMBERED[table];
         const ref = docAt(table, docId(id));
-        return db.runTransaction(async tx => {
+        let link = '';
+        const got = await db.runTransaction(async tx => {
             const doc = await tx.get(ref);
             if (!doc.exists) return '';
             const r = doc.data();
             if (r.Doc_No) return r.Doc_No;
+            link = r.Track_Token || '';
             const year = String(r.Date || nowIso()).slice(0, 4), prefix = cfg.prefixOf ? cfg.prefixOf(r) : cfg.prefix;
             const cref = docAt('Counters', prefix + '-' + year);
             const c = await tx.get(cref);
@@ -2577,6 +2579,8 @@
             tx.update(ref, stamped({ Doc_No: no }));
             return no;
         });
+        if (got && link) docAt('Track', link).update({ Ref: got }).catch(() => { });         // the customer's page shows the short number
+        return got;
     }
     let numbering = false;
     /** Number documents saved offline (or before numbering existed), oldest first. */

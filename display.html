@@ -1,24 +1,21 @@
 <!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="ar" dir="rtl" data-light>
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#714B67">
+    <meta name="theme-color" content="#1E3A5F">
     <meta name="robots" content="noindex">
     <title>شاشة العميل</title>
     <link rel="icon" href="icon-192.png">
     <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+    <link rel="stylesheet" href="css/icons.css?v=1.0.0">
+    <link rel="stylesheet" href="css/public.css?v=1.0.0">
     <style>
-        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 400; src: url(vendor/fonts/cairo-arabic-400-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFC; }
-        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 700; src: url(vendor/fonts/cairo-arabic-700-normal.woff2) format('woff2'); unicode-range: U+0600-06FF, U+0750-077F, U+FB50-FDFF, U+FE70-FEFC; }
-        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 400; src: url(vendor/fonts/cairo-latin-400-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
-        @font-face { font-family: 'Cairo'; font-display: swap; font-weight: 700; src: url(vendor/fonts/cairo-latin-700-normal.woff2) format('woff2'); unicode-range: U+0000-00FF, U+2000-206F; }
-        :root { --brand: #714B67; --brand2: #8d5f82; --action: #017E84; --bg: #f6f3f6; --card: #fff; --line: #eceef0; --muted: #6b7280; --head: #111827; --ok: #1e7b34; }
-        * { box-sizing: border-box; }
         html, body { height: 100%; margin: 0; }
-        body { font-family: 'Cairo', system-ui, sans-serif; background: var(--bg); color: var(--head); display: flex; flex-direction: column; overflow: hidden; }
-        header { display: flex; align-items: center; gap: 14px; padding: 14px 26px; background: linear-gradient(135deg, var(--brand), var(--brand2)); color: #fff; }
+        body { color: var(--head); display: flex; flex-direction: column; overflow: hidden; }
+        header { display: flex; align-items: center; gap: 14px; padding: 14px 26px; background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff; }
         header b { font-size: 26px; }
+        header i { color: var(--accent); }
         header .clock { margin-inline-start: auto; font-size: 22px; font-variant-numeric: tabular-nums; opacity: .9; }
         main { flex: 1; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 20px; padding: 20px 26px; min-height: 0; }
         .lines { background: var(--card); border-radius: 16px; padding: 10px 0; overflow-y: auto; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
@@ -27,13 +24,13 @@
         .line .n { font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .line .t { font-weight: 700; font-variant-numeric: tabular-nums; }
         .line .d { grid-column: 1 / -1; color: var(--muted); font-size: 17px; }
-        .line .promo { color: var(--ok); font-weight: 700; }
+        .line .promo { color: var(--ok-text); font-weight: 700; }
         .line.new { animation: flash 1s ease; }
         @keyframes flash { from { background: #fff3cd; } to { background: transparent; } }
         .side { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
         .total { background: var(--card); border-radius: 16px; padding: 22px; box-shadow: 0 1px 3px rgba(0,0,0,.06); }
         .total .row { display: flex; justify-content: space-between; font-size: 20px; color: var(--muted); padding: 4px 0; }
-        .total .row.disc { color: var(--ok); font-weight: 700; }
+        .total .row.disc { color: var(--ok-text); font-weight: 700; }
         .total .grand { margin-top: 10px; padding-top: 14px; border-top: 2px dashed var(--line); display: flex; justify-content: space-between; align-items: baseline; }
         .total .grand span { font-size: 22px; font-weight: 700; }
         .total .grand b { font-size: 54px; color: var(--action); font-variant-numeric: tabular-nums; line-height: 1.1; }
@@ -43,18 +40,18 @@
         .idle i, .thanks i { font-size: 96px; color: var(--brand); opacity: .85; }
         .idle h1, .thanks h1 { font-size: 44px; margin: 0; }
         .idle p, .thanks p { font-size: 24px; color: var(--muted); margin: 0; }
-        .thanks i { color: var(--ok); }
+        .thanks i { color: var(--ok-text); }
         .thanks .amt { font-size: 60px; font-weight: 700; color: var(--action); }
         .waiting { position: fixed; bottom: 10px; inset-inline-start: 14px; font-size: 13px; color: var(--muted); }
         @media (max-width: 800px) { main { grid-template-columns: 1fr; } .line { font-size: 18px; } .total .grand b { font-size: 40px; } }
     </style>
 </head>
 <body>
-    <header><i class="fa-solid fa-store fa-xl"></i><b id="shop">مرحباً بكم</b><span class="clock" id="clock"></span></header>
+    <header><i class="fa-solid fa-tire fa-xl"></i><b id="shop">مرحباً بكم</b><span class="clock" id="clock"></span></header>
     <main id="main">
-        <div class="idle"><i class="fa-solid fa-face-smile"></i><h1>أهلاً وسهلاً</h1><p>ستظهر مشترياتك هنا أثناء تسجيلها</p></div>
+        <div class="idle"><i class="fa-solid fa-tire"></i><h1>أهلاً وسهلاً</h1><p>طلبك وحسابه هيظهروا هنا</p></div>
     </main>
-    <div class="waiting" id="waiting"><i class="fa-solid fa-link"></i> في انتظار الاتصال بنقطة البيع... افتح هذه الشاشة من زر «شاشة العميل» في نقطة البيع على نفس الجهاز.</div>
+    <div class="waiting" id="waiting"><i class="fa-solid fa-link"></i> في انتظار نقطة البيع... افتح الشاشة دي من زر «شاشة العميل» في نقطة البيع على نفس الجهاز.</div>
     <script>
     (function () {
         'use strict';
@@ -69,14 +66,14 @@
         let lastCount = 0, thanksTimer = null;
 
         function idle(shop) {
-            $('main').innerHTML = '<div class="idle"><i class="fa-solid fa-face-smile"></i><h1>أهلاً وسهلاً' + (shop ? ' في ' + esc(shop) : '') + '</h1><p>ستظهر مشترياتك هنا أثناء تسجيلها</p></div>';
+            $('main').innerHTML = '<div class="idle"><i class="fa-solid fa-tire"></i><h1>أهلاً وسهلاً' + (shop ? ' في ' + esc(shop) : '') + '</h1><p>طلبك وحسابه هيظهروا هنا</p></div>';
         }
         function render(s) {
             $('waiting').hidden = true;
             if (s.shop) { $('shop').textContent = s.shop; document.title = 'شاشة العميل — ' + s.shop; }
             clearTimeout(thanksTimer);
             if (s.screen === 'receipt' && s.last) {
-                $('main').innerHTML = '<div class="thanks"><i class="fa-solid fa-circle-check"></i><h1>شكراً لتسوقكم معنا</h1><div class="amt">' + money(s.last.total) + ' ج.م</div>' +
+                $('main').innerHTML = '<div class="thanks"><i class="fa-solid fa-circle-check"></i><h1>شكراً لثقتكم، بالسلامة</h1><div class="amt">' + money(s.last.total) + ' ج</div>' +
                     (s.last.earned ? '<p><i class="fa-solid fa-crown" style="font-size:24px;color:#a77b00"></i> كسبت ' + money(s.last.earned) + ' نقطة ولاء</p>' : '') + '</div>';
                 thanksTimer = setTimeout(() => idle(s.shop), 20000);
                 lastCount = 0;
@@ -88,9 +85,10 @@
                 '<span class="d">' + money(l.qty) + ' × ' + money(l.price) + (l.promo ? ' <span class="promo"><i class="fa-solid fa-gift"></i> ' + esc(l.promo) + '</span>' : '') + '</span></div>').join('');
             lastCount = lines.length;
             $('main').innerHTML = '<div class="lines" id="lines">' + html + '</div><div class="side"><div class="total">' +
-                '<div class="row"><span>عدد القطع</span><span>' + money(s.count) + '</span></div>' +
+                '<div class="row"><span>عدد الأصناف</span><span>' + money(s.count) + '</span></div>' +
                 (s.discount > 0 ? '<div class="row"><span>قبل الخصم</span><span>' + money(s.gross) + '</span></div><div class="row disc"><span>وفرت</span><span>' + money(s.discount) + '</span></div>' : '') +
-                '<div class="grand"><span>الإجمالي</span><b>' + money(s.total) + '</b></div></div>' +
+                (s.scrap > 0 ? '<div class="row"><span>الحساب</span><span>' + money(s.total + s.scrap) + '</span></div><div class="row disc"><span>البطارية القديمة</span><span>− ' + money(s.scrap) + '</span></div>' : '') +
+                '<div class="grand"><span>' + (s.scrap > 0 ? 'المطلوب' : 'الإجمالي') + '</span><b>' + money(s.total) + '</b></div></div>' +
                 (s.customer && s.customer !== 'عميل نقدي' ? '<div class="cust"><i class="fa-solid fa-user"></i> ' + esc(s.customer) + (s.points != null ? '<div class="pts"><i class="fa-solid fa-crown"></i> رصيدك ' + money(s.points) + ' نقطة</div>' : '') + '</div>' : '') + '</div>';
             const box = $('lines'); if (box) box.scrollTop = box.scrollHeight;
         }
